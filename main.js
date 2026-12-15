@@ -91,7 +91,7 @@ function paintTitleBar() {
   if (!mainWindow) return
   mainWindow.setBackgroundColor(chrome.background)
   titleBar.setBackgroundColor(chrome.background)
-  const state = { ...chrome, title, focused: mainWindow.isFocused() }
+  const state = { ...chrome, focused: mainWindow.isFocused() }
   // Before the title bar's page has loaded this fails; it is painted again
   // once it has.
   titleBar.webContents
@@ -101,7 +101,6 @@ function paintTitleBar() {
         document.body.style.background = state.background
         document.body.style.color = state.color
         document.body.style.opacity = state.focused ? 1 : 0.5
-        document.body.textContent = state.title
       })()`,
     )
     .catch(() => {})
@@ -138,17 +137,18 @@ function createMainWindow() {
   }
 
   void titleBar.webContents.loadFile(path.join(__dirname, 'titlebar.html'))
-  // The window is named after Cookie's page, whichever page loads last.
-  const nameWindow = () => {
-    mainWindow.setTitle(title)
-    paintTitleBar()
-  }
+  // The window is named after Cookie's page, whichever page loads last. The
+  // name is for the Window menu and Mission Control; the bar itself is blank.
+  const nameWindow = () => mainWindow.setTitle(title)
   appView.webContents.on('page-title-updated', (event, pageTitle) => {
     title = pageTitle
     nameWindow()
   })
   titleBar.webContents.on('page-title-updated', nameWindow)
-  titleBar.webContents.on('did-finish-load', nameWindow)
+  titleBar.webContents.on('did-finish-load', () => {
+    nameWindow()
+    paintTitleBar()
+  })
   mainWindow.on('blur', paintTitleBar)
   mainWindow.on('focus', () => {
     paintTitleBar()
