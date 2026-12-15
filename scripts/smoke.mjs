@@ -4,7 +4,12 @@ import { createServer } from 'node:http'
 import { createRequire } from 'node:module'
 
 const electron = createRequire(import.meta.url)('electron')
-const page = '<!doctype html><title>stand-in</title><script>navigator.setAppBadge(3)</script>'
+const page = `<!doctype html><title>stand-in</title>
+<style>
+  body { background: #f9f8f9; color: #282a30 }
+  [data-theme='dark'] body { background: #08090a; color: #f7f8f8 }
+</style>
+<script>navigator.setAppBadge(3)</script>`
 
 const server = createServer((request, response) => {
   response.writeHead(200, { 'content-type': 'text/html' })

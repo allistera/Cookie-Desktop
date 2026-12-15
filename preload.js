@@ -7,6 +7,30 @@ contextBridge.exposeInMainWorld('__cookieDesktop', {
   setBadge: (count) => ipcRenderer.send('cookie:set-badge', Number(count) || 0),
 })
 
+// The window draws its own title bar and paints it like the page, so tell it
+// what the page looks like: now, and whenever the theme changes.
+function reportChrome() {
+  if (!document.body) return
+  const opaque = (color) => !/^rgba\(.*,\s*0\)$|^transparent$/.test(color)
+  const body = getComputedStyle(document.body)
+  const background = [body, getComputedStyle(document.documentElement)]
+    .map((style) => style.backgroundColor)
+    .find(opaque)
+  if (background) ipcRenderer.send('cookie:set-chrome', { background, color: body.color })
+}
+
+window.addEventListener('DOMContentLoaded', () => {
+  reportChrome()
+  const themed = { attributes: true, attributeFilter: ['class', 'style', 'data-theme'] }
+  const observer = new MutationObserver(reportChrome)
+  observer.observe(document.documentElement, themed)
+  observer.observe(document.body, themed)
+  // The page fades between themes; the colour to match is where it settles.
+  document.body.addEventListener('transitionend', reportChrome)
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', reportChrome)
+})
+window.addEventListener('load', reportChrome)
+
 contextBridge.executeInMainWorld({
   func: () => {
     const bridge = window.__cookieDesktop
