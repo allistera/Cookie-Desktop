@@ -1,0 +1,23 @@
+// Serves a stand-in page and runs test/smoke-main.js in Electron against it.
+import { spawn } from 'node:child_process'
+import { createServer } from 'node:http'
+import { createRequire } from 'node:module'
+
+const electron = createRequire(import.meta.url)('electron')
+const page = '<!doctype html><title>stand-in</title><script>navigator.setAppBadge(3)</script>'
+
+const server = createServer((request, response) => {
+  response.writeHead(200, { 'content-type': 'text/html' })
+  response.end(page)
+}).listen(0, '127.0.0.1', () => {
+  const env = { ...process.env, COOKIE_URL: `http://127.0.0.1:${server.address().port}/` }
+  const headless = process.platform === 'linux' && !process.env.DISPLAY
+  const args = ['test/smoke-main.js', ...(process.platform === 'linux' ? ['--no-sandbox'] : [])]
+  const child = headless
+    ? spawn('xvfb-run', ['-a', electron, ...args], { env, stdio: 'inherit' })
+    : spawn(electron, args, { env, stdio: 'inherit' })
+  child.on('exit', (code) => {
+    server.close()
+    process.exit(code ?? 1)
+  })
+})

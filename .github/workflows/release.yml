@@ -1,0 +1,63 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Install Xvfb
+        run: command -v xvfb-run || (sudo apt-get update && sudo apt-get install -y xvfb)
+      - run: npm test
+
+  release:
+    needs: test
+    runs-on: macos-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+
+      - name: Build Cookie.app for both architectures
+        run: |
+          for arch in arm64 x64; do
+            BUILD_ARCH="$arch" npm run build
+            # ditto keeps the bundle's symlinks and signature intact; zip does not.
+            ditto -c -k --keepParent "out/Cookie-darwin-$arch/Cookie.app" "Cookie-mac-$arch.zip"
+          done
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          tag="v$version-build.$RUN_NUMBER"
+          gh release create "$tag" Cookie-mac-arm64.zip Cookie-mac-x64.zip \
+            --target "$GITHUB_SHA" \
+            --title "Cookie Desktop $tag" \
+            --generate-notes \
+            --latest

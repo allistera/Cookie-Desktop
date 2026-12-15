@@ -1,0 +1,17 @@
+{
+  "name": "cookie-desktop",
+  "productName": "Cookie",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Desktop wrapper for the Cookie web app",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "build": "node scripts/build.mjs",
+    "test": "node scripts/smoke.mjs"
+  },
+  "devDependencies": {
+    "@electron/packager": "^20.3.1",
+    "electron": "^45.7.0"
+  }
+}
