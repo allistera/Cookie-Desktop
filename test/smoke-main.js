@@ -36,18 +36,15 @@ app.whenReady().then(async () => {
     const run = (code) => page.executeJavaScript(code, true)
     const titleBar = (code) => pageAt(/titlebar\.html$/).executeJavaScript(code, true)
 
-    // The title bar wears the page's colours and title, and follows a theme change.
+    // The title bar wears the page's colours, shows no name, and follows a theme change.
     const painted = () =>
       titleBar('document.body.style.background + " " + document.body.style.color')
     await until(
       async () => (await painted()) === 'rgb(249, 248, 249) rgb(40, 42, 48)',
       'the title bar',
     )
-    await until(
-      async () => (await titleBar('document.body.textContent')) === 'stand-in',
-      'the title in the title bar',
-    )
     await until(() => win.getTitle() === 'stand-in', 'the window title')
+    assert.equal(await titleBar('document.body.textContent.trim()'), '')
     await run("document.documentElement.dataset.theme = 'dark'")
     await until(
       async () => (await painted()) === 'rgb(8, 9, 10) rgb(247, 248, 248)',

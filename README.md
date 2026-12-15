@@ -82,7 +82,8 @@ architecture.
   page, which Electron does not ship, takes the page's newest unread mail
   for notifications, and reports the page's colours.
 - `titlebar.html` is the title bar the window draws on macOS in place of the
-  system one, so it can take the page's colours in light and dark themes.
+  system one, so it can take the page's colours in light and dark themes. It
+  shows no title.
 - `lib/policy.js` holds the decisions with no Electron in them, so they can
   be unit tested.
 
