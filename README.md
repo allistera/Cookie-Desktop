@@ -11,8 +11,8 @@ browser app cannot do on macOS:
   are routed to the Dock. Cookie-Web needs no desktop-specific code.
 
 - **New mail raises a notification.** When the unread count rises while the
-  window is closed or in the background, macOS shows "New email" with the
-  unread total; clicking it opens the window. Nothing is shown while you are
+  window is closed or in the background, macOS shows the new email's subject
+  with its preview underneath; clicking it opens the window. Nothing is shown while you are
   in the app. Turn it off in System Settings → Notifications → Cookie.
 
 Links to other sites open in the default browser.
@@ -79,7 +79,8 @@ architecture.
 - `main.js` creates the window and owns hide-on-close, the Dock badge and
   where links open.
 - `preload.js` supplies `navigator.setAppBadge` and `clearAppBadge` to the
-  page, which Electron does not ship, and reports the page's colours.
+  page, which Electron does not ship, takes the page's newest unread mail
+  for notifications, and reports the page's colours.
 - `titlebar.html` is the title bar the window draws on macOS in place of the
   system one, so it can take the page's colours in light and dark themes.
 - `lib/policy.js` holds the decisions with no Electron in them, so they can

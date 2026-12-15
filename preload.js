@@ -5,6 +5,14 @@ const { contextBridge, ipcRenderer } = require('electron')
 
 contextBridge.exposeInMainWorld('__cookieDesktop', {
   setBadge: (count) => ipcRenderer.send('cookie:set-badge', Number(count) || 0),
+  // Cookie calls this with its newest unread mail ({ id, subject, preview },
+  // or null) before the badge count that includes it, so a new-mail
+  // notification can say what arrived.
+  setLatestMail: (mail) =>
+    ipcRenderer.send(
+      'cookie:set-latest-mail',
+      mail ? { id: mail.id, subject: mail.subject, preview: mail.preview } : null,
+    ),
 })
 
 // The window draws its own title bar and paints it like the page, so tell it

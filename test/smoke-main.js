@@ -77,13 +77,25 @@ app.whenReady().then(async () => {
     // The page's first count and the fall to zero were not news; this rise is.
     assert.deepEqual(notified, [{ title: '7 new emails', body: '7 unread in your inbox' }])
 
+    // Told which mail arrived, the next notification shows it.
+    await run(
+      "window.__cookieDesktop.setLatestMail({ id: 'm1', subject: 'Lunch?', preview: 'Free at noon' })",
+    )
+    await run('navigator.setAppBadge(8)')
+    await until(() => notified.length === 2, 'the notification for a named mail')
+    assert.deepEqual(notified[1], { title: 'Lunch?', body: 'Free at noon' })
+    // The same mail is not announced as new a second time.
+    await run('navigator.setAppBadge(9)')
+    await until(() => notified.length === 3, 'the notification for an unnamed mail')
+    assert.deepEqual(notified[2], { title: 'New email', body: '9 unread in your inbox' })
+
     // A reload reports the page's whole count again. It is higher than the
     // last count here, and still must not be taken for new mail.
     await run('navigator.setAppBadge(1)')
     await until(() => badges.at(-1) === 1, 'the badge to fall')
     page.reload()
     await until(() => badges.at(-1) === 3, 'the reloaded page to set the badge')
-    assert.equal(notified.length, 1)
+    assert.equal(notified.length, 3)
 
     app.emit('activate')
     await until(() => win.isVisible(), 'the window to reopen')
