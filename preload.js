@@ -11,7 +11,11 @@ contextBridge.executeInMainWorld({
   func: () => {
     const bridge = window.__cookieDesktop
     const define = (name, value) =>
-      Object.defineProperty(Navigator.prototype, name, { value, configurable: true, writable: true })
+      Object.defineProperty(Navigator.prototype, name, {
+        value,
+        configurable: true,
+        writable: true,
+      })
     define('setAppBadge', (count) => {
       // The spec treats a missing count as "flag only"; show it as one.
       bridge.setBadge(count === undefined ? 1 : count)
