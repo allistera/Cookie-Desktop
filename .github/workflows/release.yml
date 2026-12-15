@@ -45,8 +45,10 @@ jobs:
         run: |
           for arch in arm64 x64; do
             BUILD_ARCH="$arch" npm run build
+            # The zips go in out/, which the packager skips; left in the project
+            # root, the first would be bundled into the second build.
             # ditto keeps the bundle's symlinks and signature intact; zip does not.
-            ditto -c -k --keepParent "out/Cookie-darwin-$arch/Cookie.app" "Cookie-mac-$arch.zip"
+            ditto -c -k --keepParent "out/Cookie-darwin-$arch/Cookie.app" "out/Cookie-mac-$arch.zip"
           done
 
       - name: Publish release
@@ -56,7 +58,7 @@ jobs:
         run: |
           version="$(node -p "require('./package.json').version")"
           tag="v$version-build.$RUN_NUMBER"
-          gh release create "$tag" Cookie-mac-arm64.zip Cookie-mac-x64.zip \
+          gh release create "$tag" out/Cookie-mac-arm64.zip out/Cookie-mac-x64.zip \
             --target "$GITHUB_SHA" \
             --title "Cookie Desktop $tag" \
             --generate-notes \
