@@ -30,6 +30,10 @@ let quitting = false
 let lastUnread = null
 // Held so the notification is not garbage collected before it is clicked.
 let newMailNotification = null
+// The page's newest unread mail, and its id as of the last unread count: a
+// different one by the next count is the mail that arrived.
+let latestMail = null
+let countedMailId = null
 
 const isAppUrl = (url) => policy.isAppUrl(url, APP_ORIGIN)
 
@@ -57,15 +61,17 @@ function setBadge(count) {
 
   const windowActive = mainWindow.isVisible() && mainWindow.isFocused()
   const arrived = policy.newMailCount(lastUnread, unread, windowActive)
+  const newMail = latestMail && latestMail.id !== countedMailId ? latestMail : null
   lastUnread = unread
-  if (arrived > 0) notifyNewMail(arrived, unread)
+  countedMailId = latestMail?.id ?? null
+  if (arrived > 0) notifyNewMail(arrived, unread, newMail)
 }
 
-function notifyNewMail(arrived, unread) {
+function notifyNewMail(arrived, unread, mail) {
   if (!Notification.isSupported()) return
   // A newer notification replaces the last one instead of stacking up.
   newMailNotification?.close()
-  newMailNotification = new Notification(policy.newMailNotification(arrived, unread))
+  newMailNotification = new Notification(policy.newMailNotification(arrived, unread, mail))
   newMailNotification.on('click', showMainWindow)
   // macOS refuses notifications from an app it does not consider signed.
   newMailNotification.on('failed', (event, error) =>
@@ -200,6 +206,9 @@ if (!app.requestSingleInstanceLock()) {
   })
   ipcMain.on('cookie:set-badge', (event, count) => {
     if (isFromApp(event)) setBadge(count)
+  })
+  ipcMain.on('cookie:set-latest-mail', (event, report) => {
+    if (isFromApp(event)) latestMail = policy.mailSummary(report)
   })
   ipcMain.on('cookie:set-chrome', (event, report) => {
     const colors = isFromApp(event) && policy.chromeColors(report)

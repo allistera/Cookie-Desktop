@@ -7,6 +7,7 @@ const {
   windowOpenTarget,
   newMailCount,
   newMailNotification,
+  mailSummary,
   titleBarHeight,
   DEFAULT_CHROME,
   chromeColors,
@@ -132,5 +133,42 @@ test('chromeColors rejects anything that is not two plain colours', () => {
     { background: 'red', color: '#000' },
   ]) {
     assert.equal(chromeColors(report), null)
+  }
+})
+
+test('newMailNotification shows the subject and preview of the mail that arrived', () => {
+  const mail = { id: 'm1', subject: 'Lunch on Friday?', preview: 'Are you free at noon' }
+  assert.deepEqual(newMailNotification(1, 6, mail), {
+    title: 'Lunch on Friday?',
+    body: 'Are you free at noon',
+  })
+  assert.deepEqual(newMailNotification(3, 8, mail), {
+    title: 'Lunch on Friday?',
+    body: 'Are you free at noon',
+  })
+})
+
+test('newMailNotification fills in for a missing subject or preview', () => {
+  assert.deepEqual(newMailNotification(1, 6, { id: 'm1', subject: '', preview: '' }), {
+    title: '(No subject)',
+    body: '6 unread in your inbox',
+  })
+})
+
+test('mailSummary keeps only tidy text of a reasonable length', () => {
+  assert.deepEqual(mailSummary({ id: 'm1', subject: '  Hello\n there ', preview: 'Hi', x: 1 }), {
+    id: 'm1',
+    subject: 'Hello there',
+    preview: 'Hi',
+  })
+  const long = mailSummary({ id: 'm1', subject: 'a'.repeat(900), preview: 'b'.repeat(900) })
+  assert.equal(long.subject.length, 200)
+  assert.equal(long.preview.length, 500)
+  assert.deepEqual(mailSummary({ id: 'm1', subject: 7 }), { id: 'm1', subject: '', preview: '' })
+})
+
+test('mailSummary is null when the page reports no mail', () => {
+  for (const report of [undefined, null, {}, { subject: 'No id' }, { id: 7 }, 'm1']) {
+    assert.equal(mailSummary(report), null)
   }
 })
