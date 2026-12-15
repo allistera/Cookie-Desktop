@@ -1,13 +1,18 @@
 // Runs the real main process against a local page and checks the behaviour
 // the wrapper exists for. Started by scripts/smoke.mjs.
-const { app, BrowserWindow, shell } = require('electron')
+const { app, BrowserWindow, Notification, shell } = require('electron')
 const assert = require('node:assert/strict')
 
 const badges = []
 const opened = []
+const notified = []
 app.setBadgeCount = (count) => (badges.push(count), true)
 if (app.dock) app.dock.setBadge = (text) => badges.push(Number(text) || 0)
 shell.openExternal = async (url) => void opened.push(url)
+Notification.isSupported = () => true
+Notification.prototype.show = function show() {
+  notified.push({ title: this.title, body: this.body })
+}
 
 require('../main.js')
 
@@ -45,6 +50,17 @@ app.whenReady().then(async () => {
     assert.equal(await run('document.visibilityState'), 'visible')
     await run('navigator.setAppBadge(7)')
     await until(() => badges.at(-1) === 7, 'a badge update while hidden')
+
+    // The page's first count and the fall to zero were not news; this rise is.
+    assert.deepEqual(notified, [{ title: '7 new emails', body: '7 unread in your inbox' }])
+
+    // A reload reports the page's whole count again. It is higher than the
+    // last count here, and still must not be taken for new mail.
+    await run('navigator.setAppBadge(1)')
+    await until(() => badges.at(-1) === 1, 'the badge to fall')
+    win.webContents.reload()
+    await until(() => badges.at(-1) === 3, 'the reloaded page to set the badge')
+    assert.equal(notified.length, 1)
 
     app.emit('activate')
     await until(() => win.isVisible(), 'the window to reopen')
