@@ -1,7 +1,7 @@
 # Cookie Desktop
 
 The Cookie web app (`https://mail.infinitywave.online`) as a Mac app. It is a
-thin Electron window around the site, and exists for two things an installed
+thin Electron window around the site, and exists for three things an installed
 browser app cannot do on macOS:
 
 - **Closing the window keeps the app running.** The red button and `Cmd+W`
@@ -9,6 +9,11 @@ browser app cannot do on macOS:
 - **The Dock badge stays current while the window is closed.** The page keeps
   running in the background, and its existing `navigator.setAppBadge` calls
   are routed to the Dock. Cookie-Web needs no desktop-specific code.
+
+- **New mail raises a notification.** When the unread count rises while the
+  window is closed or in the background, macOS shows "New email" with the
+  unread total; clicking it opens the window. Nothing is shown while you are
+  in the app. Turn it off in System Settings → Notifications → Cookie.
 
 Links to other sites open in the default browser.
 

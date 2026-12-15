@@ -1,6 +1,13 @@
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
-const { isAppUrl, badgeCount, browserUserAgent, windowOpenTarget } = require('../../lib/policy')
+const {
+  isAppUrl,
+  badgeCount,
+  browserUserAgent,
+  windowOpenTarget,
+  newMailCount,
+  newMailNotification,
+} = require('../../lib/policy')
 
 const ORIGIN = 'https://mail.example.com'
 
@@ -64,4 +71,33 @@ test('windowOpenTarget drops schemes that could run code or read files', () => {
   ]) {
     assert.equal(windowOpenTarget(url, ORIGIN), 'nowhere')
   }
+})
+
+test('newMailCount reports how far the unread count rose in the background', () => {
+  assert.equal(newMailCount(2, 3, false), 1)
+  assert.equal(newMailCount(0, 4, false), 4)
+})
+
+test('newMailCount ignores the first count after a page load', () => {
+  assert.equal(newMailCount(null, 12, false), 0)
+})
+
+test('newMailCount ignores counts that fall or hold', () => {
+  assert.equal(newMailCount(5, 2, false), 0)
+  assert.equal(newMailCount(5, 5, false), 0)
+})
+
+test('newMailCount ignores a rise while the user is in the app', () => {
+  assert.equal(newMailCount(2, 3, true), 0)
+})
+
+test('newMailNotification words one and several emails differently', () => {
+  assert.deepEqual(newMailNotification(1, 6), {
+    title: 'New email',
+    body: '6 unread in your inbox',
+  })
+  assert.deepEqual(newMailNotification(3, 8), {
+    title: '3 new emails',
+    body: '8 unread in your inbox',
+  })
 })

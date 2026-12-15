@@ -1,7 +1,7 @@
 // Cookie Desktop: a thin window around the Cookie web app. It exists for two
 // things an installed browser app cannot do on macOS: stay running when its
 // window is closed, and keep the Dock badge current while it is.
-const { app, BrowserWindow, ipcMain, session, shell } = require('electron')
+const { app, BrowserWindow, ipcMain, Notification, session, shell } = require('electron')
 const path = require('node:path')
 const policy = require('./lib/policy')
 
@@ -12,6 +12,10 @@ app.userAgentFallback = policy.browserUserAgent(app.userAgentFallback)
 
 let mainWindow = null
 let quitting = false
+// Unread count last reported by the current page load; null until it reports.
+let lastUnread = null
+// Held so the notification is not garbage collected before it is clicked.
+let newMailNotification = null
 
 const isAppUrl = (url) => policy.isAppUrl(url, APP_ORIGIN)
 
@@ -36,6 +40,24 @@ function setBadge(count) {
   const unread = policy.badgeCount(count)
   if (process.platform === 'darwin') app.dock.setBadge(unread > 0 ? String(unread) : '')
   else app.setBadgeCount(unread)
+
+  const windowActive = mainWindow.isVisible() && mainWindow.isFocused()
+  const arrived = policy.newMailCount(lastUnread, unread, windowActive)
+  lastUnread = unread
+  if (arrived > 0) notifyNewMail(arrived, unread)
+}
+
+function notifyNewMail(arrived, unread) {
+  if (!Notification.isSupported()) return
+  // A newer notification replaces the last one instead of stacking up.
+  newMailNotification?.close()
+  newMailNotification = new Notification(policy.newMailNotification(arrived, unread))
+  newMailNotification.on('click', showMainWindow)
+  // macOS refuses notifications from an app it does not consider signed.
+  newMailNotification.on('failed', (event, error) =>
+    console.error('New-mail notification failed:', error),
+  )
+  newMailNotification.show()
 }
 
 function createMainWindow() {
@@ -63,6 +85,12 @@ function createMainWindow() {
   })
   mainWindow.on('closed', () => {
     mainWindow = null
+  })
+
+  // A fresh page load reports its whole unread count again; that first
+  // report is where it starts counting from, not mail that just arrived.
+  mainWindow.webContents.on('did-start-navigation', (event) => {
+    if (event.isMainFrame && !event.isSameDocument) lastUnread = null
   })
 
   // Links out of the app belong in the real browser.
