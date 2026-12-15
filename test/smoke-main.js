@@ -1,6 +1,6 @@
 // Runs the real main process against a local page and checks the behaviour
 // the wrapper exists for. Started by scripts/smoke.mjs.
-const { app, BrowserWindow, Notification, shell } = require('electron')
+const { app, BaseWindow, Notification, shell, webContents } = require('electron')
 const assert = require('node:assert/strict')
 
 const badges = []
@@ -27,9 +27,32 @@ async function until(check, label) {
 
 app.whenReady().then(async () => {
   try {
-    await until(() => BrowserWindow.getAllWindows().length === 1, 'the main window')
-    const [win] = BrowserWindow.getAllWindows()
-    const run = (code) => win.webContents.executeJavaScript(code, true)
+    await until(() => BaseWindow.getAllWindows().length === 1, 'the main window')
+    const [win] = BaseWindow.getAllWindows()
+    const pageAt = (pattern) =>
+      webContents.getAllWebContents().find((c) => pattern.test(c.getURL()))
+    await until(() => pageAt(/^http:/) && pageAt(/titlebar\.html$/), 'both pages')
+    const page = pageAt(/^http:/)
+    const run = (code) => page.executeJavaScript(code, true)
+    const titleBar = (code) => pageAt(/titlebar\.html$/).executeJavaScript(code, true)
+
+    // The title bar wears the page's colours and title, and follows a theme change.
+    const painted = () =>
+      titleBar('document.body.style.background + " " + document.body.style.color')
+    await until(
+      async () => (await painted()) === 'rgb(249, 248, 249) rgb(40, 42, 48)',
+      'the title bar',
+    )
+    await until(
+      async () => (await titleBar('document.body.textContent')) === 'stand-in',
+      'the title in the title bar',
+    )
+    await until(() => win.getTitle() === 'stand-in', 'the window title')
+    await run("document.documentElement.dataset.theme = 'dark'")
+    await until(
+      async () => (await painted()) === 'rgb(8, 9, 10) rgb(247, 248, 248)',
+      'the dark title bar',
+    )
 
     await until(() => badges.at(-1) === 3, 'the page to set the badge to 3')
     await run('navigator.clearAppBadge()')
@@ -39,7 +62,7 @@ app.whenReady().then(async () => {
 
     await run("window.open('https://example.com/', '_blank', 'noopener')")
     await until(() => opened.includes('https://example.com/'), 'the external link hand-off')
-    assert.equal(BrowserWindow.getAllWindows().length, 1)
+    assert.equal(BaseWindow.getAllWindows().length, 1)
 
     win.close()
     await sleep(300)
@@ -58,7 +81,7 @@ app.whenReady().then(async () => {
     // last count here, and still must not be taken for new mail.
     await run('navigator.setAppBadge(1)')
     await until(() => badges.at(-1) === 1, 'the badge to fall')
-    win.webContents.reload()
+    page.reload()
     await until(() => badges.at(-1) === 3, 'the reloaded page to set the badge')
     assert.equal(notified.length, 1)
 

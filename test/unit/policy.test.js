@@ -7,6 +7,9 @@ const {
   windowOpenTarget,
   newMailCount,
   newMailNotification,
+  titleBarHeight,
+  DEFAULT_CHROME,
+  chromeColors,
 } = require('../../lib/policy')
 
 const ORIGIN = 'https://mail.example.com'
@@ -100,4 +103,34 @@ test('newMailNotification words one and several emails differently', () => {
     title: '3 new emails',
     body: '8 unread in your inbox',
   })
+})
+
+test('titleBarHeight draws a title bar only on a windowed Mac', () => {
+  assert.equal(titleBarHeight('darwin', false), 28)
+  assert.equal(titleBarHeight('darwin', true), 0)
+  assert.equal(titleBarHeight('linux', false), 0)
+  assert.equal(titleBarHeight('win32', false), 0)
+})
+
+test('chromeColors accepts the colours a page computes', () => {
+  const dark = { background: 'rgb(8, 9, 10)', color: 'rgba(247, 248, 248, 0.9)' }
+  assert.deepEqual(chromeColors(dark), dark)
+  assert.deepEqual(chromeColors(DEFAULT_CHROME), DEFAULT_CHROME)
+  assert.deepEqual(chromeColors({ ...dark, extra: 'dropped' }), dark)
+})
+
+test('chromeColors rejects anything that is not two plain colours', () => {
+  for (const report of [
+    undefined,
+    null,
+    'rgb(0, 0, 0)',
+    {},
+    { background: '#fff' },
+    { background: '#fff', color: 7 },
+    { background: 'url(https://evil.test/x.png)', color: '#000' },
+    { background: '#fff; position: fixed', color: '#000' },
+    { background: 'red', color: '#000' },
+  ]) {
+    assert.equal(chromeColors(report), null)
+  }
 })

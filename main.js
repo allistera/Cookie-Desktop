@@ -1,7 +1,15 @@
 // Cookie Desktop: a thin window around the Cookie web app. It exists for two
 // things an installed browser app cannot do on macOS: stay running when its
 // window is closed, and keep the Dock badge current while it is.
-const { app, BrowserWindow, ipcMain, Notification, session, shell } = require('electron')
+const {
+  app,
+  BaseWindow,
+  ipcMain,
+  Notification,
+  session,
+  shell,
+  WebContentsView,
+} = require('electron')
 const path = require('node:path')
 const policy = require('./lib/policy')
 
@@ -11,6 +19,12 @@ const APP_ORIGIN = new URL(APP_URL).origin
 app.userAgentFallback = policy.browserUserAgent(app.userAgentFallback)
 
 let mainWindow = null
+// The window holds two pages: Cookie, and above it on macOS a title bar drawn
+// to match it.
+let appView = null
+let titleBar = null
+let chrome = policy.DEFAULT_CHROME
+let title = 'Cookie'
 let quitting = false
 // Unread count last reported by the current page load; null until it reports.
 let lastUnread = null
@@ -60,14 +74,47 @@ function notifyNewMail(arrived, unread) {
   newMailNotification.show()
 }
 
+function layoutViews() {
+  const { width, height } = mainWindow.getContentBounds()
+  const bar = policy.titleBarHeight(process.platform, mainWindow.isFullScreen())
+  titleBar.setBounds({ x: 0, y: 0, width, height: bar })
+  appView.setBounds({ x: 0, y: bar, width, height: height - bar })
+}
+
+function paintTitleBar() {
+  if (!mainWindow) return
+  mainWindow.setBackgroundColor(chrome.background)
+  titleBar.setBackgroundColor(chrome.background)
+  const state = { ...chrome, title, focused: mainWindow.isFocused() }
+  // Before the title bar's page has loaded this fails; it is painted again
+  // once it has.
+  titleBar.webContents
+    .executeJavaScript(
+      `(() => {
+        const state = ${JSON.stringify(state)}
+        document.body.style.background = state.background
+        document.body.style.color = state.color
+        document.body.style.opacity = state.focused ? 1 : 0.5
+        document.body.textContent = state.title
+      })()`,
+    )
+    .catch(() => {})
+}
+
 function createMainWindow() {
-  mainWindow = new BrowserWindow({
+  mainWindow = new BaseWindow({
     width: 1360,
     height: 880,
     minWidth: 480,
     minHeight: 400,
-    title: 'Cookie',
-    backgroundColor: '#f9f8f9',
+    title,
+    backgroundColor: chrome.background,
+    // Keeps the traffic lights and drops the system title bar, whose colour
+    // cannot be set; titleBar stands in for it.
+    ...(process.platform === 'darwin' ? { titleBarStyle: 'hidden' } : {}),
+  })
+  titleBar = new WebContentsView()
+  appView = new WebContentsView({
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       // The page must keep receiving mail and updating the badge while the
@@ -75,6 +122,32 @@ function createMainWindow() {
       backgroundThrottling: false,
       spellcheck: true,
     },
+  })
+  appView.setBackgroundColor(chrome.background)
+  mainWindow.contentView.addChildView(appView)
+  mainWindow.contentView.addChildView(titleBar)
+  layoutViews()
+  for (const event of ['resize', 'enter-full-screen', 'leave-full-screen']) {
+    mainWindow.on(event, layoutViews)
+  }
+
+  void titleBar.webContents.loadFile(path.join(__dirname, 'titlebar.html'))
+  // The window is named after Cookie's page, whichever page loads last.
+  const nameWindow = () => {
+    mainWindow.setTitle(title)
+    paintTitleBar()
+  }
+  appView.webContents.on('page-title-updated', (event, pageTitle) => {
+    title = pageTitle
+    nameWindow()
+  })
+  titleBar.webContents.on('page-title-updated', nameWindow)
+  titleBar.webContents.on('did-finish-load', nameWindow)
+  mainWindow.on('blur', paintTitleBar)
+  mainWindow.on('focus', () => {
+    paintTitleBar()
+    // Typing goes to Cookie, not to whichever page was clicked last.
+    appView.webContents.focus()
   })
 
   // The red button and Cmd+W hide the window; only Quit ends the app.
@@ -84,23 +157,37 @@ function createMainWindow() {
     hideMainWindow()
   })
   mainWindow.on('closed', () => {
-    mainWindow = null
+    // A window does not close the pages it holds.
+    appView.webContents.close()
+    titleBar.webContents.close()
+    mainWindow = appView = titleBar = null
   })
 
   // A fresh page load reports its whole unread count again; that first
   // report is where it starts counting from, not mail that just arrived.
-  mainWindow.webContents.on('did-start-navigation', (event) => {
+  appView.webContents.on('did-start-navigation', (event) => {
     if (event.isMainFrame && !event.isSameDocument) lastUnread = null
   })
 
   // Links out of the app belong in the real browser.
-  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+  appView.webContents.setWindowOpenHandler(({ url }) => {
     const target = policy.windowOpenTarget(url, APP_ORIGIN)
     if (target === 'browser') void shell.openExternal(url)
     return { action: target === 'app' ? 'allow' : 'deny' }
   })
 
-  void mainWindow.loadURL(APP_URL)
+  void appView.webContents.loadURL(APP_URL)
+}
+
+// Whether a message came from Cookie's own page, not a frame inside it or
+// some other page.
+function isFromApp(event) {
+  return (
+    appView &&
+    event.sender === appView.webContents &&
+    event.senderFrame === appView.webContents.mainFrame &&
+    isAppUrl(event.senderFrame.url)
+  )
 }
 
 if (!app.requestSingleInstanceLock()) {
@@ -112,12 +199,13 @@ if (!app.requestSingleInstanceLock()) {
     quitting = true
   })
   ipcMain.on('cookie:set-badge', (event, count) => {
-    const fromApp =
-      mainWindow &&
-      event.sender === mainWindow.webContents &&
-      event.senderFrame === mainWindow.webContents.mainFrame &&
-      isAppUrl(event.senderFrame.url)
-    if (fromApp) setBadge(count)
+    if (isFromApp(event)) setBadge(count)
+  })
+  ipcMain.on('cookie:set-chrome', (event, report) => {
+    const colors = isFromApp(event) && policy.chromeColors(report)
+    if (!colors) return
+    chrome = colors
+    paintTitleBar()
   })
 
   void app.whenReady().then(() => {
