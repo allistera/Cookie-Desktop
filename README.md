@@ -1,7 +1,8 @@
 # Cookie Desktop
 
-A thin Electron window around the Cookie web app (`https://mail.infinitywave.online`).
-It exists for two things an installed browser app cannot do on macOS:
+The Cookie web app (`https://mail.infinitywave.online`) as a Mac app. It is a
+thin Electron window around the site, and exists for two things an installed
+browser app cannot do on macOS:
 
 - **Closing the window keeps the app running.** The red button and `Cmd+W`
   hide the window; click the Dock icon to bring it back. `Cmd+Q` quits.
@@ -11,37 +12,75 @@ It exists for two things an installed browser app cannot do on macOS:
 
 Links to other sites open in the default browser.
 
-## Build and install (on the Mac)
+## Install a release
 
-Needs Node 22 or newer. Set `BUILD_ARCH=x64` or `BUILD_ARCH=arm64` to build for
-the other Mac architecture.
+1. Download the zip for your Mac from the
+   [latest release](https://github.com/allistera/Cookie-Desktop/releases/latest):
+   `Cookie-mac-arm64.zip` for Apple Silicon, `Cookie-mac-x64.zip` for Intel.
+2. Unzip it and drag `Cookie.app` into `/Applications`.
+3. Clear the download quarantine once. The app is signed ad hoc rather than
+   with an Apple Developer ID, so macOS refuses to open a downloaded copy
+   until you do:
+
+   ```sh
+   xattr -dr com.apple.quarantine /Applications/Cookie.app
+   ```
+
+4. Open Cookie and log in. To keep it in the Dock, right-click its icon and
+   choose Options → Keep in Dock.
+
+To update, download a newer release and replace the app; your login is kept.
+
+## Run from source
+
+Needs Node 22 or newer (CI uses the version in `.nvmrc`).
 
 ```sh
 npm install
+npm start
+```
+
+`npm start` opens the app straight from this folder, with no packaging step.
+To point it at another deployment, such as a local Cookie-Web dev server, set
+`COOKIE_URL`:
+
+```sh
+COOKIE_URL=http://localhost:5173 npm start
+```
+
+## Build the app yourself
+
+```sh
 npm run build
 ```
 
-This writes `out/Cookie-darwin-<arch>/Cookie.app`. Drag it into
-`/Applications`. The app is signed ad hoc, so it runs on the Mac that built
-it; to share it with other Macs it would need a Developer ID signature and
-notarisation.
+This writes `out/Cookie-darwin-<arch>/Cookie.app` for the Mac you run it on.
+A copy built locally is not quarantined, so it opens without the `xattr`
+step. Set `BUILD_ARCH=x64` or `BUILD_ARCH=arm64` to build for the other Mac
+architecture.
 
-`npm start` runs it without packaging. `npm test` runs a smoke test of the
-window and badge behaviour against a stand-in page.
+## Checks
 
-Set `COOKIE_URL` to point the app at another deployment, for example
-`COOKIE_URL=http://localhost:5173 npm start`.
+| Command                | What it does                                                  |
+| ---------------------- | ------------------------------------------------------------- |
+| `npm run lint`         | ESLint                                                        |
+| `npm run format:check` | Prettier, without writing (`npm run format` to fix)           |
+| `npm run test:unit`    | Unit tests for the URL, badge and user-agent rules            |
+| `npm run test:smoke`   | Runs the real app against a stand-in page (headless on Linux) |
+| `npm test`             | Unit tests, then the smoke test                               |
+
+## How it is laid out
+
+- `main.js` creates the window and owns hide-on-close, the Dock badge and
+  where links open.
+- `preload.js` supplies `navigator.setAppBadge` and `clearAppBadge` to the
+  page, which Electron does not ship.
+- `lib/policy.js` holds the decisions with no Electron in them, so they can
+  be unit tested.
 
 ## Releases
 
-Every push to `main` runs `.github/workflows/release.yml`: it runs the smoke
-test, builds `Cookie.app` for Apple Silicon and Intel, and publishes both as
-zips on a GitHub release tagged `v<version>-build.<run number>`.
-
-A downloaded build is quarantined by macOS, and the ad hoc signature does not
-satisfy Gatekeeper. After moving the app to `/Applications`, clear the flag
-once:
-
-```sh
-xattr -dr com.apple.quarantine /Applications/Cookie.app
-```
+Pull requests run `.github/workflows/ci.yml`. Every push to `main` runs
+`.github/workflows/release.yml`: it repeats the checks, builds `Cookie.app`
+for Apple Silicon and Intel, and publishes both zips on a GitHub release
+tagged `v<version>-build.<run number>`.

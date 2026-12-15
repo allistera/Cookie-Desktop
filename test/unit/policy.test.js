@@ -1,0 +1,67 @@
+const { test } = require('node:test')
+const assert = require('node:assert/strict')
+const { isAppUrl, badgeCount, browserUserAgent, windowOpenTarget } = require('../../lib/policy')
+
+const ORIGIN = 'https://mail.example.com'
+
+test('isAppUrl accepts only the app origin', () => {
+  assert.equal(isAppUrl('https://mail.example.com/inbox?x=1#y', ORIGIN), true)
+  assert.equal(isAppUrl('http://mail.example.com/', ORIGIN), false)
+  assert.equal(isAppUrl('https://mail.example.com:8443/', ORIGIN), false)
+  assert.equal(isAppUrl('https://mail.example.com.evil.test/', ORIGIN), false)
+  assert.equal(isAppUrl('https://evil.test/?https://mail.example.com', ORIGIN), false)
+})
+
+test('isAppUrl rejects values that are not URLs', () => {
+  for (const value of ['', 'not a url', undefined, null]) {
+    assert.equal(isAppUrl(value, ORIGIN), false)
+  }
+})
+
+test('badgeCount keeps positive whole counts', () => {
+  assert.equal(badgeCount(3), 3)
+  assert.equal(badgeCount(4.9), 4)
+})
+
+test('badgeCount clears the badge for anything else', () => {
+  for (const value of [0, -2, NaN, Infinity, '5', undefined, null]) {
+    assert.equal(badgeCount(value), 0)
+  }
+})
+
+test('browserUserAgent strips the app and Electron tokens', () => {
+  const electron =
+    'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Cookie/0.1.0 Chrome/150.0.0.0 Electron/45.7.0 Safari/537.36'
+  assert.equal(
+    browserUserAgent(electron),
+    'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Safari/537.36',
+  )
+})
+
+test('browserUserAgent leaves a plain Chrome user agent alone', () => {
+  const chrome =
+    'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Safari/537.36'
+  assert.equal(browserUserAgent(chrome), chrome)
+})
+
+test('windowOpenTarget keeps blank and same-origin windows in the app', () => {
+  assert.equal(windowOpenTarget('about:blank', ORIGIN), 'app')
+  assert.equal(windowOpenTarget('https://mail.example.com/tasks/4', ORIGIN), 'app')
+})
+
+test('windowOpenTarget sends other web and mail links to the browser', () => {
+  assert.equal(windowOpenTarget('https://example.org/page', ORIGIN), 'browser')
+  assert.equal(windowOpenTarget('HTTP://example.org/', ORIGIN), 'browser')
+  assert.equal(windowOpenTarget('mailto:someone@example.org', ORIGIN), 'browser')
+})
+
+test('windowOpenTarget drops schemes that could run code or read files', () => {
+  for (const url of [
+    'file:///etc/passwd',
+    'javascript:alert(1)',
+    'data:text/html,x',
+    'smb://host/share',
+  ]) {
+    assert.equal(windowOpenTarget(url, ORIGIN), 'nowhere')
+  }
+})

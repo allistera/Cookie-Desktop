@@ -19,7 +19,15 @@ const [outDir] = await packager({
   appBundleId: 'online.infinitywave.cookie.desktop',
   appCategoryType: 'public.app-category.productivity',
   // The app has no runtime dependencies, so nothing from node_modules ships.
-  ignore: [/^\/node_modules($|\/)/, /^\/out($|\/)/, /^\/scripts($|\/)/, /^\/test($|\/)/, /^\/build($|\/)/, /^\/README\.md$/],
+  ignore: [
+    /^\/node_modules($|\/)/,
+    /^\/out($|\/)/,
+    /^\/scripts($|\/)/,
+    /^\/test($|\/)/,
+    /^\/build($|\/)/,
+    /^\/\.github($|\/)/,
+    /^\/(README\.md|eslint\.config\.mjs|\.prettier.*|\.nvmrc|\.git.*)$/,
+  ],
 })
 
 if (process.platform === 'darwin') {

@@ -3,27 +3,17 @@
 // window is closed, and keep the Dock badge current while it is.
 const { app, BrowserWindow, ipcMain, session, shell } = require('electron')
 const path = require('node:path')
+const policy = require('./lib/policy')
 
 const APP_URL = process.env.COOKIE_URL || 'https://mail.infinitywave.online'
 const APP_ORIGIN = new URL(APP_URL).origin
 
-// Identity providers refuse sign-in from user agents that name an embedded
-// browser, so present as the Chrome this is built on.
-app.userAgentFallback = app.userAgentFallback.replace(
-  /(\(KHTML, like Gecko\)) .*?(Chrome\/\S+) .*?(Safari\/)/,
-  '$1 $2 $3',
-)
+app.userAgentFallback = policy.browserUserAgent(app.userAgentFallback)
 
 let mainWindow = null
 let quitting = false
 
-function isAppUrl(url) {
-  try {
-    return new URL(url).origin === APP_ORIGIN
-  } catch {
-    return false
-  }
-}
+const isAppUrl = (url) => policy.isAppUrl(url, APP_ORIGIN)
 
 function showMainWindow() {
   if (!mainWindow) return createMainWindow()
@@ -43,9 +33,9 @@ function hideMainWindow() {
 }
 
 function setBadge(count) {
-  const safeCount = Number.isFinite(count) && count > 0 ? Math.trunc(count) : 0
-  if (process.platform === 'darwin') app.dock.setBadge(safeCount > 0 ? String(safeCount) : '')
-  else app.setBadgeCount(safeCount)
+  const unread = policy.badgeCount(count)
+  if (process.platform === 'darwin') app.dock.setBadge(unread > 0 ? String(unread) : '')
+  else app.setBadgeCount(unread)
 }
 
 function createMainWindow() {
@@ -75,12 +65,11 @@ function createMainWindow() {
     mainWindow = null
   })
 
-  // Links out of the app belong in the real browser. Blank and same-origin
-  // windows stay in-app: attachment previews open one and fill it afterwards.
+  // Links out of the app belong in the real browser.
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    if (url === 'about:blank' || isAppUrl(url)) return { action: 'allow' }
-    if (/^(https?|mailto):/i.test(url)) void shell.openExternal(url)
-    return { action: 'deny' }
+    const target = policy.windowOpenTarget(url, APP_ORIGIN)
+    if (target === 'browser') void shell.openExternal(url)
+    return { action: target === 'app' ? 'allow' : 'deny' }
   })
 
   void mainWindow.loadURL(APP_URL)
@@ -105,8 +94,8 @@ if (!app.requestSingleInstanceLock()) {
 
   void app.whenReady().then(() => {
     // Electron grants every permission by default; only Cookie itself gets any.
-    session.defaultSession.setPermissionRequestHandler((webContents, permission, callback, details) =>
-      callback(isAppUrl(details.requestingUrl)),
+    session.defaultSession.setPermissionRequestHandler(
+      (webContents, permission, callback, details) => callback(isAppUrl(details.requestingUrl)),
     )
     session.defaultSession.setPermissionCheckHandler((webContents, permission, requestingOrigin) =>
       isAppUrl(requestingOrigin),
