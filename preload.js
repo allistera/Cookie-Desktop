@@ -40,7 +40,8 @@ window.addEventListener('DOMContentLoaded', () => {
   observer.observe(document.documentElement, themed)
   observer.observe(document.body, themed)
   // The page fades between themes; the colour to match is where it settles.
-  document.body.addEventListener('transitionend', (event) => {
+  // Listen on <html>: its own transitions never pass through <body>.
+  document.documentElement.addEventListener('transitionend', (event) => {
     if (
       (event.target === document.body || event.target === document.documentElement) &&
       (event.propertyName === 'background-color' || event.propertyName === 'color')

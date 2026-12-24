@@ -19,7 +19,7 @@ require('../main.js')
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 async function until(check, label) {
   for (let i = 0; i < 100; i++) {
-    if (check()) return
+    if (await check()) return
     await sleep(50)
   }
   throw new Error(`Timed out waiting for ${label}`)
@@ -49,6 +49,16 @@ app.whenReady().then(async () => {
     await until(
       async () => (await painted()) === 'rgb(8, 9, 10) rgb(247, 248, 248)',
       'the dark title bar',
+    )
+    // A fade on <html> itself is followed to the colour it settles on.
+    await run(`
+      document.body.style.background = 'transparent'
+      document.documentElement.style.transition = 'background-color 100ms'
+      document.documentElement.style.backgroundColor = 'rgb(1, 2, 3)'
+    `)
+    await until(
+      async () => (await painted()) === 'rgb(1, 2, 3) rgb(247, 248, 248)',
+      'the title bar after a fade on <html>',
     )
 
     await until(() => badges.at(-1) === 3, 'the page to set the badge to 3')
