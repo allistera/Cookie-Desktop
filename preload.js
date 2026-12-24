@@ -17,6 +17,7 @@ contextBridge.exposeInMainWorld('__cookieDesktop', {
 
 // The window draws its own title bar and paints it like the page, so tell it
 // what the page looks like: now, and whenever the theme changes.
+let lastChromeKey = ''
 function reportChrome() {
   if (!document.body) return
   const opaque = (color) => !/^rgba\(.*,\s*0\)$|^transparent$/.test(color)
@@ -24,7 +25,12 @@ function reportChrome() {
   const background = [body, getComputedStyle(document.documentElement)]
     .map((style) => style.backgroundColor)
     .find(opaque)
-  if (background) ipcRenderer.send('cookie:set-chrome', { background, color: body.color })
+  if (!background) return
+  const color = body.color
+  const key = `${background}|${color}`
+  if (key === lastChromeKey) return
+  lastChromeKey = key
+  ipcRenderer.send('cookie:set-chrome', { background, color })
 }
 
 window.addEventListener('DOMContentLoaded', () => {
@@ -34,7 +40,14 @@ window.addEventListener('DOMContentLoaded', () => {
   observer.observe(document.documentElement, themed)
   observer.observe(document.body, themed)
   // The page fades between themes; the colour to match is where it settles.
-  document.body.addEventListener('transitionend', reportChrome)
+  document.body.addEventListener('transitionend', (event) => {
+    if (
+      (event.target === document.body || event.target === document.documentElement) &&
+      (event.propertyName === 'background-color' || event.propertyName === 'color')
+    ) {
+      reportChrome()
+    }
+  })
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', reportChrome)
 })
 window.addEventListener('load', reportChrome)
