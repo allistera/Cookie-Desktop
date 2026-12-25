@@ -1,6 +1,4 @@
-// Cookie Desktop: a thin window around the Cookie web app. It exists for two
-// things an installed browser app cannot do on macOS: stay running when its
-// window is closed, and keep the Dock badge current while it is.
+// Cookie Desktop: a thin window around the Cookie web app.
 const {
   app,
   BaseWindow,
@@ -173,6 +171,14 @@ function createMainWindow() {
   // report is where it starts counting from, not mail that just arrived.
   appView.webContents.on('did-start-navigation', (event) => {
     if (event.isMainFrame && !event.isSameDocument) lastUnread = null
+  })
+
+  // Handle Command-number in Cookie even when a message frame has focus.
+  appView.webContents.on('before-input-event', (event, input) => {
+    const view = policy.viewShortcut(input)
+    if (!view || !isAppUrl(appView.webContents.getURL())) return
+    event.preventDefault()
+    appView.webContents.send('cookie:switch-view', view)
   })
 
   // Links out of the app belong in the real browser.

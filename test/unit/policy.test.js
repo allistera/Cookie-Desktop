@@ -2,6 +2,7 @@ const { test } = require('node:test')
 const assert = require('node:assert/strict')
 const {
   isAppUrl,
+  viewShortcut,
   badgeCount,
   browserUserAgent,
   windowOpenTarget,
@@ -26,6 +27,31 @@ test('isAppUrl accepts only the app origin', () => {
 test('isAppUrl rejects values that are not URLs', () => {
   for (const value of ['', 'not a url', undefined, null]) {
     assert.equal(isAppUrl(value, ORIGIN), false)
+  }
+})
+
+test('Command-1 through Command-5 switch Cookie views', () => {
+  const paths = ['/inbox', '/calendar', '/documents', '/tasks', '/automations']
+  for (const [index, path] of paths.entries()) {
+    assert.equal(viewShortcut({ type: 'keyDown', meta: true, key: String(index + 1) }), path)
+  }
+})
+
+test('view shortcuts ignore other keys, modifiers, composition and repeated input', () => {
+  const commandOne = { type: 'keyDown', meta: true, key: '1' }
+  for (const change of [
+    { key: '0' },
+    { key: '6' },
+    { key: 'w' },
+    { meta: false },
+    { control: true },
+    { shift: true },
+    { alt: true },
+    { type: 'keyUp' },
+    { isComposing: true },
+    { isAutoRepeat: true },
+  ]) {
+    assert.equal(viewShortcut({ ...commandOne, ...change }), null)
   }
 })
 
