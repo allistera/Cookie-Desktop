@@ -67,6 +67,14 @@ app.whenReady().then(async () => {
 
     assert.doesNotMatch(await run('navigator.userAgent'), /Electron|Cookie/)
 
+    // The shortcut activates the switcher's in-page navigation.
+    page.focus()
+    for (const type of ['keyDown', 'keyUp']) {
+      page.sendInputEvent({ type, keyCode: '2', modifiers: ['meta'] })
+    }
+    await until(() => new URL(page.getURL()).pathname === '/calendar', 'Cmd+2 to open Calendar')
+    assert.equal(await run('document.documentElement.dataset.theme'), 'dark')
+
     await run("window.open('https://example.com/', '_blank', 'noopener')")
     await until(() => opened.includes('https://example.com/'), 'the external link hand-off')
     assert.equal(BaseWindow.getAllWindows().length, 1)

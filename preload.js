@@ -15,6 +15,12 @@ contextBridge.exposeInMainWorld('__cookieDesktop', {
     ),
 })
 
+// Use Cookie's own router links so switching views keeps the page loaded
+// and runs the same navigation guards as a click in the app switcher.
+ipcRenderer.on('cookie:switch-view', (_event, path) => {
+  document.querySelector(`a.app-switcher-menu-item[href="${path}"]`)?.click()
+})
+
 // The window draws its own title bar and paints it like the page, so tell it
 // what the page looks like: now, and whenever the theme changes.
 let lastChromeKey = ''

@@ -9,7 +9,14 @@ const page = `<!doctype html><title>stand-in</title>
   body { background: #f9f8f9; color: #282a30 }
   [data-theme='dark'] body { background: #08090a; color: #f7f8f8 }
 </style>
-<script>navigator.setAppBadge(3)</script>`
+<a class="app-switcher-menu-item" href="/calendar">Calendar</a>
+<script>
+  navigator.setAppBadge(3)
+  document.querySelector('.app-switcher-menu-item').addEventListener('click', (event) => {
+    event.preventDefault()
+    history.pushState(null, '', event.currentTarget.href)
+  })
+</script>`
 
 const server = createServer((request, response) => {
   response.writeHead(200, { 'content-type': 'text/html' })

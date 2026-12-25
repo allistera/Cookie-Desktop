@@ -1,9 +1,10 @@
 # Cookie Desktop
 
-The Cookie web app (`https://mail.infinitywave.online`) as a Mac app. It is a
-thin Electron window around the site, and exists for three things an installed
-browser app cannot do on macOS:
+The Cookie web app (`https://mail.infinitywave.online`) as a Mac app. The
+Electron window adds these features:
 
+- **Switch views with the keyboard.** Press `Cmd+1` for Mail (Inbox), `Cmd+2`
+  for Calendar, `Cmd+3` for Documents, `Cmd+4` for Tasks or `Cmd+5` for Automations.
 - **Closing the window keeps the app running.** The red button and `Cmd+W`
   hide the window; click the Dock icon to bring it back. `Cmd+Q` quits.
 - **The Dock badge stays current while the window is closed.** The page keeps
@@ -70,7 +71,7 @@ architecture.
 | ---------------------- | ------------------------------------------------------------- |
 | `npm run lint`         | ESLint                                                        |
 | `npm run format:check` | Prettier, without writing (`npm run format` to fix)           |
-| `npm run test:unit`    | Unit tests for the URL, badge and user-agent rules            |
+| `npm run test:unit`    | Unit tests for shortcuts, URLs, badges and user-agent rules   |
 | `npm run test:smoke`   | Runs the real app against a stand-in page (headless on Linux) |
 | `npm test`             | Unit tests, then the smoke test                               |
 
