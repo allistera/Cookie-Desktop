@@ -21,6 +21,12 @@ ipcRenderer.on('cookie:switch-view', (_event, path) => {
   document.querySelector(`a.app-switcher-menu-item[href="${path}"]`)?.click()
 })
 
+// While Command is held, the app switcher shows each app's Command-number;
+// the styles that do it come from the main process.
+ipcRenderer.on('cookie:command-held', (_event, held) => {
+  document.documentElement.toggleAttribute('data-cookie-command-held', held === true)
+})
+
 // The window draws its own title bar and paints it like the page, so tell it
 // what the page looks like: now, and whenever the theme changes.
 let lastChromeKey = ''

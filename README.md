@@ -4,7 +4,9 @@ The Cookie web app (`https://mail.infinitywave.online`) as a Mac app. The
 Electron window adds these features:
 
 - **Switch views with the keyboard.** Press `Cmd+1` for Mail (Inbox), `Cmd+2`
-  for Calendar, `Cmd+3` for Documents, `Cmd+4` for Tasks or `Cmd+5` for Automations.
+  for Tasks, `Cmd+3` for Calendar, `Cmd+4` for Documents or `Cmd+5` for Automations,
+  the order of the app switcher. Hold `Cmd` with the switcher open to see each
+  app's number beside it.
 - **Closing the window keeps the app running.** The red button and `Cmd+W`
   hide the window; click the Dock icon to bring it back. `Cmd+Q` quits.
 - **The Dock badge stays current while the window is closed.** The page keeps
