@@ -32,6 +32,8 @@ let newMailNotification = null
 // different one by the next count is the mail that arrived.
 let latestMail = null
 let countedMailId = null
+// Whether Command is down, as the page was last told.
+let commandDown = false
 
 const isAppUrl = (url) => policy.isAppUrl(url, APP_ORIGIN)
 
@@ -147,7 +149,11 @@ function createMainWindow() {
     nameWindow()
     paintTitleBar()
   })
-  mainWindow.on('blur', paintTitleBar)
+  mainWindow.on('blur', () => {
+    paintTitleBar()
+    // Command released in another app never reaches this one.
+    setCommandDown(false)
+  })
   mainWindow.on('focus', () => {
     paintTitleBar()
     // Typing goes to Cookie, not to whichever page was clicked last.
@@ -173,8 +179,18 @@ function createMainWindow() {
     if (event.isMainFrame && !event.isSameDocument) lastUnread = null
   })
 
+  // A new page starts without the shortcut hints, and without Command held.
+  appView.webContents.on('dom-ready', () => {
+    commandDown = false
+    if (isAppUrl(appView.webContents.getURL())) {
+      void appView.webContents.insertCSS(policy.shortcutHintsCss())
+    }
+  })
+
   // Handle Command-number in Cookie even when a message frame has focus.
   appView.webContents.on('before-input-event', (event, input) => {
+    const held = policy.commandHeld(input)
+    if (held !== null) setCommandDown(held)
     const view = policy.viewShortcut(input)
     if (!view || !isAppUrl(appView.webContents.getURL())) return
     event.preventDefault()
@@ -189,6 +205,14 @@ function createMainWindow() {
   })
 
   void appView.webContents.loadURL(APP_URL)
+}
+
+// Tell Cookie's page whether Command is down, so it can show the
+// Command-number beside each app.
+function setCommandDown(down) {
+  if (down === commandDown || !appView) return
+  commandDown = down
+  appView.webContents.send('cookie:command-held', down)
 }
 
 // Whether a message came from Cookie's own page, not a frame inside it or

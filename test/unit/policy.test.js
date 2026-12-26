@@ -3,6 +3,8 @@ const assert = require('node:assert/strict')
 const {
   isAppUrl,
   viewShortcut,
+  commandHeld,
+  shortcutHintsCss,
   badgeCount,
   browserUserAgent,
   windowOpenTarget,
@@ -31,7 +33,7 @@ test('isAppUrl rejects values that are not URLs', () => {
 })
 
 test('Command-1 through Command-5 switch Cookie views', () => {
-  const paths = ['/inbox', '/calendar', '/documents', '/tasks', '/automations']
+  const paths = ['/inbox', '/tasks', '/calendar', '/documents', '/automations']
   for (const [index, path] of paths.entries()) {
     assert.equal(viewShortcut({ type: 'keyDown', meta: true, key: String(index + 1) }), path)
   }
@@ -53,6 +55,36 @@ test('view shortcuts ignore other keys, modifiers, composition and repeated inpu
   ]) {
     assert.equal(viewShortcut({ ...commandOne, ...change }), null)
   }
+})
+
+test('commandHeld follows Command going down and up', () => {
+  assert.equal(commandHeld({ type: 'keyDown', key: 'Meta', meta: true }), true)
+  assert.equal(commandHeld({ type: 'keyUp', key: 'Meta', meta: false }), false)
+})
+
+test('commandHeld treats a key without Command as Command released', () => {
+  assert.equal(commandHeld({ type: 'keyDown', key: 'a', meta: false }), false)
+  assert.equal(commandHeld({ type: 'keyDown', key: '2', meta: true }), null)
+  assert.equal(commandHeld({ type: 'keyUp', key: 'a', meta: false }), null)
+  assert.equal(commandHeld({ type: 'mouseDown' }), null)
+})
+
+test('shortcutHintsCss numbers each app as its shortcut does', () => {
+  const css = shortcutHintsCss()
+  for (const [index, path] of [
+    '/inbox',
+    '/tasks',
+    '/calendar',
+    '/documents',
+    '/automations',
+  ].entries()) {
+    assert.ok(css.includes(`[href="${path}"]::after { content: "⌘${index + 1}"; }`), path)
+    assert.equal(viewShortcut({ type: 'keyDown', meta: true, key: String(index + 1) }), path)
+  }
+  assert.match(
+    css,
+    /html\[data-cookie-command-held\] a\.app-switcher-menu-item::after \{ opacity: 1; \}/,
+  )
 })
 
 test('badgeCount keeps positive whole counts', () => {
