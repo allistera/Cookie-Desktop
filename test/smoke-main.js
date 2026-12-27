@@ -1,6 +1,6 @@
 // Runs the real main process against a local page and checks the behaviour
 // the wrapper exists for. Started by scripts/smoke.mjs.
-const { app, BaseWindow, Notification, shell, webContents } = require('electron')
+const { app, BaseWindow, Menu, Notification, shell, webContents } = require('electron')
 const assert = require('node:assert/strict')
 
 const badges = []
@@ -93,6 +93,22 @@ app.whenReady().then(async () => {
       page.sendInputEvent({ type, keyCode: '3', modifiers: ['meta'] })
     }
     await until(() => new URL(page.getURL()).pathname === '/calendar', 'Cmd+3 to open Calendar')
+    assert.equal(await run('document.documentElement.dataset.theme'), 'dark')
+
+    // Menu Bar Settings opens Cookie's Settings view without reloading.
+    if (process.platform === 'darwin') {
+      const appSubmenu = Menu.getApplicationMenu()?.items[0]?.submenu?.items ?? []
+      const settingsItem = appSubmenu.find((item) => item.label === 'Settings…')
+      assert.ok(settingsItem, 'Settings… item should exist in the app menu')
+      assert.equal(settingsItem.accelerator, 'Command+,')
+      settingsItem.click()
+    } else {
+      page.send('cookie:open-settings')
+    }
+    await until(
+      () => new URL(page.getURL()).pathname === '/settings/account',
+      'Settings menu item to open Settings',
+    )
     assert.equal(await run('document.documentElement.dataset.theme'), 'dark')
 
     await run("window.open('https://example.com/', '_blank', 'noopener')")
