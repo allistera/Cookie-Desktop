@@ -85,6 +85,8 @@ test('shortcutHintsCss numbers each app as its shortcut does', () => {
     css,
     /html\[data-cookie-command-held\] a\.app-switcher-menu-item::after \{ opacity: 1; \}/,
   )
+  assert.ok(css.includes('.app-switcher-menu { width: max-content; min-width: 164px; }'))
+  assert.ok(css.includes('a.app-switcher-menu-item .material-symbols-outlined { flex-shrink: 0; }'))
 })
 
 test('badgeCount keeps positive whole counts', () => {
