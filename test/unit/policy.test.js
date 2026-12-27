@@ -14,6 +14,15 @@ const {
   titleBarHeight,
   DEFAULT_CHROME,
   chromeColors,
+  parseVersionParts,
+  parseReleaseTag,
+  parseBuildInfo,
+  formatReleaseLabel,
+  isNewerRelease,
+  isTrustedDownloadUrl,
+  selectUpdateAsset,
+  releaseNotesUrl,
+  appBundlePath,
 } = require('../../lib/policy')
 
 const ORIGIN = 'https://mail.example.com'
@@ -231,4 +240,161 @@ test('mailSummary is null when the page reports no mail', () => {
   for (const report of [undefined, null, {}, { subject: 'No id' }, { id: 7 }, 'm1']) {
     assert.equal(mailSummary(report), null)
   }
+})
+
+test('parseVersionParts accepts strict semver triples', () => {
+  assert.deepEqual(parseVersionParts('0.1.0'), [0, 1, 0])
+  assert.deepEqual(parseVersionParts(' 12.3.45 '), [12, 3, 45])
+  for (const value of ['', '0.1', 'v0.1.0', '0.1.0-beta.1', null, undefined]) {
+    assert.equal(parseVersionParts(value), null)
+  }
+})
+
+test('parseReleaseTag parses build and plain version tags', () => {
+  assert.deepEqual(parseReleaseTag('v0.1.0-build.12'), {
+    version: '0.1.0',
+    parts: [0, 1, 0],
+    build: 12,
+    tag: 'v0.1.0-build.12',
+  })
+  assert.deepEqual(parseReleaseTag('v1.2.3'), {
+    version: '1.2.3',
+    parts: [1, 2, 3],
+    build: 0,
+    tag: 'v1.2.3',
+  })
+  for (const value of ['0.1.0', 'v0.1.0-rc.1', 'nightly', '', null]) {
+    assert.equal(parseReleaseTag(value), null)
+  }
+})
+
+test('parseBuildInfo validates baked metadata and falls back safely', () => {
+  assert.deepEqual(
+    parseBuildInfo({ version: '0.1.0', build: 13, tag: 'v0.1.0-build.13' }, '0.1.0'),
+    {
+      version: '0.1.0',
+      parts: [0, 1, 0],
+      build: 13,
+      tag: 'v0.1.0-build.13',
+    },
+  )
+  assert.deepEqual(parseBuildInfo({ version: 'bad', build: 'x' }, '0.1.0'), {
+    version: '0.1.0',
+    parts: [0, 1, 0],
+    build: null,
+    tag: 'v0.1.0',
+  })
+})
+
+test('formatReleaseLabel distinguishes released and local builds', () => {
+  assert.equal(
+    formatReleaseLabel(parseBuildInfo({ version: '0.1.0', build: 12 })),
+    'v0.1.0-build.12',
+  )
+  assert.equal(formatReleaseLabel(parseBuildInfo(null, '0.1.0')), 'v0.1.0 (local build)')
+})
+
+test('isNewerRelease compares semver parts before build numbers', () => {
+  const b12 = parseReleaseTag('v0.1.0-build.12')
+  const b13 = parseReleaseTag('v0.1.0-build.13')
+  const v020 = parseReleaseTag('v0.2.0-build.1')
+  const local = parseBuildInfo(null, '0.1.0')
+  assert.equal(isNewerRelease(b12, b13), true)
+  assert.equal(isNewerRelease(b13, b12), false)
+  assert.equal(isNewerRelease(b12, b12), false)
+  assert.equal(isNewerRelease(b13, v020), true)
+  assert.equal(isNewerRelease(v020, b13), false)
+  assert.equal(isNewerRelease(local, b12), true)
+})
+
+test('isTrustedDownloadUrl permits only HTTPS GitHub hosts', () => {
+  assert.equal(
+    isTrustedDownloadUrl(
+      'https://github.com/allistera/Cookie-Desktop/releases/download/v0.1.0-build.12/Cookie-mac-arm64.zip',
+    ),
+    true,
+  )
+  assert.equal(
+    isTrustedDownloadUrl('https://release-assets.githubusercontent.com/some-asset'),
+    true,
+  )
+  for (const url of [
+    'http://github.com/allistera/Cookie-Desktop',
+    'https://evilgithub.com/asset.zip',
+    'https://github.com.evil.test/asset.zip',
+    'file:///tmp/Cookie.zip',
+    'not a url',
+  ]) {
+    assert.equal(isTrustedDownloadUrl(url), false)
+  }
+})
+
+test('selectUpdateAsset requires matching arch, repo URL, and sha256 digest', () => {
+  const digest = 'a'.repeat(64)
+  const release = {
+    assets: [
+      {
+        name: 'Cookie-mac-arm64.zip',
+        browser_download_url:
+          'https://github.com/allistera/Cookie-Desktop/releases/download/v0.1.0-build.13/Cookie-mac-arm64.zip',
+        digest: `sha256:${digest.toUpperCase()}`,
+        size: 1234,
+      },
+      {
+        name: 'Cookie-mac-x64.zip',
+        browser_download_url:
+          'https://github.com/allistera/Cookie-Desktop/releases/download/v0.1.0-build.13/Cookie-mac-x64.zip',
+        digest: null,
+      },
+    ],
+  }
+  assert.deepEqual(selectUpdateAsset(release, 'arm64'), {
+    name: 'Cookie-mac-arm64.zip',
+    url: 'https://github.com/allistera/Cookie-Desktop/releases/download/v0.1.0-build.13/Cookie-mac-arm64.zip',
+    sha256: digest,
+    size: 1234,
+  })
+  assert.equal(selectUpdateAsset(release, 'x64'), null)
+  assert.equal(selectUpdateAsset({ assets: [] }, 'arm64'), null)
+  assert.equal(
+    selectUpdateAsset(
+      {
+        assets: [
+          {
+            name: 'Cookie-mac-arm64.zip',
+            browser_download_url: 'https://evil.test/Cookie-mac-arm64.zip',
+            digest: `sha256:${digest}`,
+          },
+        ],
+      },
+      'arm64',
+    ),
+    null,
+  )
+})
+
+test('releaseNotesUrl validates the release page host and path', () => {
+  assert.equal(
+    releaseNotesUrl({
+      html_url: 'https://github.com/allistera/Cookie-Desktop/releases/tag/v0.1.0-build.13',
+    }),
+    'https://github.com/allistera/Cookie-Desktop/releases/tag/v0.1.0-build.13',
+  )
+  assert.equal(
+    releaseNotesUrl({ html_url: 'https://evil.test/releases/tag/v0.1.0-build.13' }),
+    'https://github.com/allistera/Cookie-Desktop/releases/latest',
+  )
+})
+
+test('appBundlePath finds the enclosing .app bundle', () => {
+  assert.equal(
+    appBundlePath('/Applications/Cookie.app/Contents/MacOS/Cookie'),
+    '/Applications/Cookie.app',
+  )
+  assert.equal(
+    appBundlePath('/Users/test/Apps/Cookie.app/Contents/MacOS/Cookie'),
+    '/Users/test/Apps/Cookie.app',
+  )
+  assert.equal(appBundlePath('/usr/local/bin/electron'), null)
+  assert.equal(appBundlePath(null), null)
 })

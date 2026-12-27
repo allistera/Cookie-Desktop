@@ -44,6 +44,8 @@ jobs:
       - run: npm ci
 
       - name: Build Cookie.app for both architectures
+        env:
+          BUILD_NUMBER: ${{ github.run_number }}
         run: |
           for arch in arm64 x64; do
             BUILD_ARCH="$arch" npm run build

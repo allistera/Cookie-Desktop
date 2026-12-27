@@ -18,6 +18,11 @@ Electron window adds these features:
   with its preview underneath; clicking it opens the window. Nothing is shown while you are
   in the app. Turn it off in System Settings → Notifications → Cookie.
 
+- **Self-updating.** Packaged macOS releases check GitHub Releases on launch
+  (and every 6 hours), or immediately from **Cookie → Check for Updates…**.
+  Downloads are verified against GitHub's SHA-256 digest and ad-hoc code
+  signature, then swapped into place on restart while keeping your login.
+
 Links to other sites open in the default browser.
 
 ## Install a release
@@ -37,7 +42,10 @@ Links to other sites open in the default browser.
 4. Open Cookie and log in. To keep it in the Dock, right-click its icon and
    choose Options → Keep in Dock.
 
-To update, download a newer release and replace the app; your login is kept.
+Once installed from a release that includes the updater, Cookie updates itself
+from **Cookie → Check for Updates…** or on its periodic background check.
+Older builds without the updater need one manual replacement from the latest
+release; your login is kept.
 
 ## Run from source
 
@@ -89,6 +97,8 @@ architecture.
   shows no title.
 - `lib/policy.js` holds the decisions with no Electron in them, so they can
   be unit tested.
+- `lib/updater.js` checks GitHub Releases, verifies the downloaded zip's
+  SHA-256 digest and bundle signature, and swaps `Cookie.app` on restart.
 
 ## Releases
 
