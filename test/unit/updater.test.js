@@ -1,0 +1,324 @@
+const { test } = require('node:test')
+const assert = require('node:assert/strict')
+const { createHash } = require('node:crypto')
+const fs = require('node:fs')
+const os = require('node:os')
+const path = require('node:path')
+const { Readable } = require('node:stream')
+const { createUpdater, downloadAndVerify, readCurrentRelease } = require('../../lib/updater')
+
+function makeTempDir() {
+  return fs.mkdtempSync(path.join(os.tmpdir(), 'cookie-updater-test-'))
+}
+
+function makeFakeRelease(tag, digest) {
+  return {
+    tag_name: tag,
+    html_url: `https://github.com/allistera/Cookie-Desktop/releases/tag/${tag}`,
+    assets: [
+      {
+        name: 'Cookie-mac-arm64.zip',
+        browser_download_url: `https://github.com/allistera/Cookie-Desktop/releases/download/${tag}/Cookie-mac-arm64.zip`,
+        digest: `sha256:${digest}`,
+        size: 5,
+      },
+    ],
+  }
+}
+
+function makeBinaryResponse(
+  buffer,
+  url = 'https://release-assets.githubusercontent.com/asset.zip',
+) {
+  return {
+    ok: true,
+    status: 200,
+    url,
+    body: Readable.toWeb(Readable.from([buffer])),
+  }
+}
+
+test('readCurrentRelease reads build-info.json and falls back when missing', () => {
+  const dir = makeTempDir()
+  try {
+    assert.deepEqual(readCurrentRelease(dir, '0.1.0'), {
+      version: '0.1.0',
+      parts: [0, 1, 0],
+      build: null,
+      tag: 'v0.1.0',
+    })
+    fs.writeFileSync(
+      path.join(dir, 'build-info.json'),
+      JSON.stringify({ version: '0.1.0', build: 12, tag: 'v0.1.0-build.12' }),
+    )
+    assert.deepEqual(readCurrentRelease(dir, '0.1.0'), {
+      version: '0.1.0',
+      parts: [0, 1, 0],
+      build: 12,
+      tag: 'v0.1.0-build.12',
+    })
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('downloadAndVerify verifies sha256 and rejects bad checksums or redirects', async () => {
+  const dir = makeTempDir()
+  const payload = Buffer.from('cookie-update-bytes')
+  const sha256 = createHash('sha256').update(payload).digest('hex')
+  const asset = {
+    name: 'Cookie-mac-arm64.zip',
+    url: 'https://github.com/allistera/Cookie-Desktop/releases/download/v0.1.0-build.13/Cookie-mac-arm64.zip',
+    sha256,
+  }
+  try {
+    const okZip = path.join(dir, 'ok.zip')
+    await downloadAndVerify(asset, okZip, async () => makeBinaryResponse(payload), 'test')
+    assert.deepEqual(fs.readFileSync(okZip), payload)
+
+    await assert.rejects(
+      () =>
+        downloadAndVerify(
+          { ...asset, sha256: '0'.repeat(64) },
+          path.join(dir, 'bad.zip'),
+          async () => makeBinaryResponse(payload),
+          'test',
+        ),
+      /SHA-256 mismatch/,
+    )
+
+    await assert.rejects(
+      () =>
+        downloadAndVerify(
+          asset,
+          path.join(dir, 'redirect.zip'),
+          async () => makeBinaryResponse(payload, 'https://evil.test/Cookie.zip'),
+          'test',
+        ),
+      /untrusted host/,
+    )
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('updater reports up to date on manual check when already on latest build', async () => {
+  const dir = makeTempDir()
+  fs.writeFileSync(
+    path.join(dir, 'build-info.json'),
+    JSON.stringify({ version: '0.1.0', build: 12, tag: 'v0.1.0-build.12' }),
+  )
+  const dialogs = []
+  try {
+    const updater = createUpdater({
+      app: {
+        isPackaged: true,
+        getVersion: () => '0.1.0',
+        getPath: () => path.join(dir, 'Cookie.app/Contents/MacOS/Cookie'),
+        quit: () => {},
+      },
+      dialog: {
+        showMessageBox: async (options) => {
+          dialogs.push(options)
+          return { response: 0 }
+        },
+      },
+      shell: { openExternal: async () => {} },
+      platform: 'darwin',
+      arch: 'arm64',
+      resourcesPath: dir,
+      fetchImpl: async () => ({
+        ok: true,
+        json: async () => makeFakeRelease('v0.1.0-build.12', 'a'.repeat(64)),
+      }),
+    })
+
+    await updater.checkForUpdates({ manual: true })
+    assert.equal(dialogs.length, 1)
+    assert.equal(dialogs[0].message, "You're up to date")
+    assert.equal(updater.getState(), 'idle')
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('updater stages verified update and spawns detached installer on restart', async () => {
+  const dir = makeTempDir()
+  const targetApp = path.join(dir, 'Cookie.app')
+  fs.mkdirSync(path.join(targetApp, 'Contents/MacOS'), { recursive: true })
+  fs.writeFileSync(
+    path.join(dir, 'build-info.json'),
+    JSON.stringify({ version: '0.1.0', build: 12, tag: 'v0.1.0-build.12' }),
+  )
+  const payload = Buffer.from('fake-zip')
+  const sha256 = createHash('sha256').update(payload).digest('hex')
+  const states = []
+  const spawned = []
+  let quitCalled = false
+  let dialogStep = 0
+
+  try {
+    const updater = createUpdater({
+      app: {
+        isPackaged: true,
+        getVersion: () => '0.1.0',
+        getPath: () => path.join(targetApp, 'Contents/MacOS/Cookie'),
+        quit: () => {
+          quitCalled = true
+        },
+      },
+      dialog: {
+        showMessageBox: async () => {
+          dialogStep += 1
+          return { response: 0 }
+        },
+      },
+      shell: { openExternal: async () => {} },
+      platform: 'darwin',
+      arch: 'arm64',
+      pid: 4242,
+      resourcesPath: dir,
+      fetchImpl: async (url) => {
+        if (url.startsWith('https://api.github.com/')) {
+          return { ok: true, json: async () => makeFakeRelease('v0.1.0-build.13', sha256) }
+        }
+        return makeBinaryResponse(payload)
+      },
+      execFileSyncImpl: (cmd, args) => {
+        if (cmd === 'ditto') {
+          const extractDir = args[3]
+          fs.mkdirSync(path.join(extractDir, 'Cookie.app/Contents'), { recursive: true })
+          return ''
+        }
+        if (cmd === 'plutil') return 'online.infinitywave.cookie.desktop\n'
+        return ''
+      },
+      spawnImpl: (cmd, args, options) => {
+        spawned.push({ cmd, args, options })
+        return { unref: () => {} }
+      },
+      onStateChange: (next) => states.push(next),
+    })
+
+    await updater.checkForUpdates({ manual: true })
+    assert.equal(dialogStep, 2)
+    assert.deepEqual(states, ['checking', 'idle', 'downloading', 'ready'])
+    assert.equal(updater.menuLabel(), 'Restart to Install Update…')
+    assert.equal(quitCalled, true)
+    assert.equal(spawned.length, 1)
+    assert.equal(spawned[0].cmd, '/bin/sh')
+    assert.equal(spawned[0].options.detached, true)
+    assert.equal(spawned[0].args[3], '4242')
+    assert.equal(spawned[0].args[5], targetApp)
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('updater keeps silent background failures quiet and skips dismissed tag', async () => {
+  const dir = makeTempDir()
+  fs.writeFileSync(
+    path.join(dir, 'build-info.json'),
+    JSON.stringify({ version: '0.1.0', build: 12, tag: 'v0.1.0-build.12' }),
+  )
+  const dialogs = []
+  let shouldFail = true
+  try {
+    const updater = createUpdater({
+      app: {
+        isPackaged: true,
+        getVersion: () => '0.1.0',
+        getPath: () => path.join(dir, 'Cookie.app/Contents/MacOS/Cookie'),
+        quit: () => {},
+      },
+      dialog: {
+        showMessageBox: async (options) => {
+          dialogs.push(options)
+          return { response: 2 } // Later
+        },
+      },
+      shell: { openExternal: async () => {} },
+      platform: 'darwin',
+      arch: 'arm64',
+      resourcesPath: dir,
+      fetchImpl: async () => {
+        if (shouldFail) throw new Error('offline')
+        return { ok: true, json: async () => makeFakeRelease('v0.1.0-build.13', 'b'.repeat(64)) }
+      },
+    })
+
+    await updater.checkForUpdates({ manual: false })
+    assert.equal(dialogs.length, 0)
+
+    shouldFail = false
+    await updater.checkForUpdates({ manual: false })
+    assert.equal(dialogs.length, 1)
+
+    await updater.checkForUpdates({ manual: false })
+    assert.equal(dialogs.length, 1)
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('updater cleans up staging directory if user quits without restarting', async () => {
+  const dir = makeTempDir()
+  const targetApp = path.join(dir, 'Cookie.app')
+  fs.mkdirSync(path.join(targetApp, 'Contents/MacOS'), { recursive: true })
+  fs.writeFileSync(
+    path.join(dir, 'build-info.json'),
+    JSON.stringify({ version: '0.1.0', build: 12, tag: 'v0.1.0-build.12' }),
+  )
+  const payload = Buffer.from('fake-zip')
+  const sha256 = createHash('sha256').update(payload).digest('hex')
+  let dialogCount = 0
+
+  try {
+    const updater = createUpdater({
+      app: {
+        isPackaged: true,
+        getVersion: () => '0.1.0',
+        getPath: () => path.join(targetApp, 'Contents/MacOS/Cookie'),
+        quit: () => {},
+      },
+      dialog: {
+        showMessageBox: async () => {
+          dialogCount += 1
+          return { response: dialogCount === 1 ? 0 : 1 } // Download, then Later
+        },
+      },
+      shell: { openExternal: async () => {} },
+      platform: 'darwin',
+      arch: 'arm64',
+      resourcesPath: dir,
+      fetchImpl: async (url) => {
+        if (url.startsWith('https://api.github.com/')) {
+          return { ok: true, json: async () => makeFakeRelease('v0.1.0-build.13', sha256) }
+        }
+        return makeBinaryResponse(payload)
+      },
+      execFileSyncImpl: (cmd, args) => {
+        if (cmd === 'ditto') {
+          fs.mkdirSync(path.join(args[3], 'Cookie.app/Contents'), { recursive: true })
+          return ''
+        }
+        if (cmd === 'plutil') return 'online.infinitywave.cookie.desktop\n'
+        return ''
+      },
+    })
+
+    await updater.checkForUpdates({ manual: true })
+    assert.equal(updater.getState(), 'ready')
+    assert.equal(
+      fs.readdirSync(dir).some((name) => name.startsWith('.Cookie.update-')),
+      true,
+    )
+    updater.cleanup()
+    assert.equal(
+      fs.readdirSync(dir).some((name) => name.startsWith('.Cookie.update-')),
+      false,
+    )
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})

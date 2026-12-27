@@ -2,7 +2,9 @@
 const {
   app,
   BaseWindow,
+  dialog,
   ipcMain,
+  Menu,
   Notification,
   session,
   shell,
@@ -10,6 +12,7 @@ const {
 } = require('electron')
 const path = require('node:path')
 const policy = require('./lib/policy')
+const { createUpdater } = require('./lib/updater')
 
 const APP_URL = process.env.COOKIE_URL || 'https://mail.infinitywave.online'
 const APP_ORIGIN = new URL(APP_URL).origin
@@ -34,8 +37,38 @@ let latestMail = null
 let countedMailId = null
 // Whether Command is down, as the page was last told.
 let commandDown = false
+let updater = null
 
 const isAppUrl = (url) => policy.isAppUrl(url, APP_ORIGIN)
+
+function buildAppMenu() {
+  if (process.platform !== 'darwin' || !updater) return
+  const template = [
+    {
+      label: app.name,
+      submenu: [
+        { role: 'about' },
+        {
+          label: updater.menuLabel(),
+          enabled: updater.menuEnabled(),
+          click: () => void updater.handleMenuClick(),
+        },
+        { type: 'separator' },
+        { role: 'services' },
+        { type: 'separator' },
+        { role: 'hide' },
+        { role: 'hideOthers' },
+        { role: 'unhide' },
+        { type: 'separator' },
+        { role: 'quit' },
+      ],
+    },
+    { role: 'editMenu' },
+    { role: 'viewMenu' },
+    { role: 'windowMenu' },
+  ]
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template))
+}
 
 function showMainWindow() {
   if (!mainWindow) return createMainWindow()
@@ -234,6 +267,9 @@ if (!app.requestSingleInstanceLock()) {
   app.on('before-quit', () => {
     quitting = true
   })
+  app.on('will-quit', () => {
+    updater?.cleanup()
+  })
   ipcMain.on('cookie:set-badge', (event, count) => {
     if (isFromApp(event)) setBadge(count)
   })
@@ -255,6 +291,14 @@ if (!app.requestSingleInstanceLock()) {
     session.defaultSession.setPermissionCheckHandler((webContents, permission, requestingOrigin) =>
       isAppUrl(requestingOrigin),
     )
+    updater = createUpdater({
+      app,
+      dialog,
+      shell,
+      onStateChange: buildAppMenu,
+    })
+    buildAppMenu()
     createMainWindow()
+    updater.startPeriodicChecks()
   })
 }
