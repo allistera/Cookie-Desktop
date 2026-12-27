@@ -21,6 +21,22 @@ ipcRenderer.on('cookie:switch-view', (_event, path) => {
   document.querySelector(`a.app-switcher-menu-item[href="${path}"]`)?.click()
 })
 
+// Open Settings via Cookie's own profile menu so navigation stays in the SPA
+// and runs the same router guards as a click.
+ipcRenderer.on('cookie:open-settings', () => {
+  if (location.pathname.startsWith('/settings')) return
+  const settingsButton = () => document.querySelector('.profile-dropdown .dropdown-menu-btn')
+  const existing = settingsButton()
+  if (existing) {
+    existing.click()
+    return
+  }
+  const trigger = document.querySelector('.profile-trigger')
+  if (!trigger) return
+  trigger.click()
+  setTimeout(() => settingsButton()?.click(), 0)
+})
+
 // While Command is held, the app switcher shows each app's Command-number;
 // the styles that do it come from the main process.
 ipcRenderer.on('cookie:command-held', (_event, held) => {

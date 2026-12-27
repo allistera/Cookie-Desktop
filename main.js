@@ -41,6 +41,12 @@ let updater = null
 
 const isAppUrl = (url) => policy.isAppUrl(url, APP_ORIGIN)
 
+function openSettings() {
+  showMainWindow()
+  if (!appView || !isAppUrl(appView.webContents.getURL())) return
+  appView.webContents.send('cookie:open-settings')
+}
+
 function buildAppMenu() {
   if (process.platform !== 'darwin' || !updater) return
   const template = [
@@ -52,6 +58,12 @@ function buildAppMenu() {
           label: updater.menuLabel(),
           enabled: updater.menuEnabled(),
           click: () => void updater.handleMenuClick(),
+        },
+        { type: 'separator' },
+        {
+          label: 'Settings…',
+          accelerator: 'Command+,',
+          click: openSettings,
         },
         { type: 'separator' },
         { role: 'services' },

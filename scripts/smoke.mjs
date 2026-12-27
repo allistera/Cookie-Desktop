@@ -10,11 +10,30 @@ const page = `<!doctype html><title>stand-in</title>
   [data-theme='dark'] body { background: #08090a; color: #f7f8f8 }
 </style>
 <a class="app-switcher-menu-item" href="/calendar">Calendar</a>
+<button type="button" class="profile-trigger">Account</button>
 <script>
   navigator.setAppBadge(3)
   document.querySelector('.app-switcher-menu-item').addEventListener('click', (event) => {
     event.preventDefault()
     history.pushState(null, '', event.currentTarget.href)
+  })
+  document.querySelector('.profile-trigger').addEventListener('click', () => {
+    let menu = document.querySelector('.profile-dropdown')
+    if (menu) {
+      menu.remove()
+      return
+    }
+    menu = document.createElement('div')
+    menu.className = 'profile-dropdown'
+    const btn = document.createElement('button')
+    btn.className = 'dropdown-menu-btn'
+    btn.textContent = 'Settings'
+    btn.addEventListener('click', () => {
+      menu.remove()
+      history.pushState(null, '', '/settings/account')
+    })
+    menu.appendChild(btn)
+    document.body.appendChild(menu)
   })
 </script>`
 

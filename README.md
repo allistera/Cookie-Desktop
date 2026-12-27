@@ -7,6 +7,8 @@ Electron window adds these features:
   for Tasks, `Cmd+3` for Calendar, `Cmd+4` for Documents or `Cmd+5` for Automations,
   the order of the app switcher. Hold `Cmd` with the switcher open to see each
   app's number beside it.
+- **Open Settings from the menu bar.** Choose **Cookie → Settings…** or press
+  `Cmd+,`.
 - **Closing the window keeps the app running.** The red button and `Cmd+W`
   hide the window; click the Dock icon to bring it back. `Cmd+Q` quits.
 - **The Dock badge stays current while the window is closed.** The page keeps
