@@ -59,7 +59,15 @@ app.whenReady().then(async () => {
     await until(
       async () => (await painted()) === 'rgb(1, 2, 3) rgb(247, 248, 248)',
       'the title bar after a fade on <html>',
-    )
+    ).catch(async (error) => {
+      console.error('smoke diagnostic:', {
+        painted: await painted(),
+        htmlBg: await run('getComputedStyle(document.documentElement).backgroundColor'),
+        bodyBg: await run('getComputedStyle(document.body).backgroundColor'),
+        visibility: await run('document.visibilityState'),
+      })
+      throw error
+    })
 
     await until(() => badges.at(-1) === 3, 'the page to set the badge to 3')
     await run('navigator.clearAppBadge()')
