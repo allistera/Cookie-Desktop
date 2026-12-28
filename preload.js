@@ -3,6 +3,16 @@
 // Dock; the web app needs no desktop-specific code.
 const { contextBridge, ipcRenderer } = require('electron')
 
+// mailto links can arrive before the page has registered its handler; hold
+// them until it does.
+let openMailtoHandler = null
+const pendingOpenMailto = []
+ipcRenderer.on('cookie:open-mailto', (_event, href) => {
+  if (typeof href !== 'string' || !href) return
+  if (openMailtoHandler) openMailtoHandler(href)
+  else pendingOpenMailto.push(href)
+})
+
 contextBridge.exposeInMainWorld('__cookieDesktop', {
   setBadge: (count) => ipcRenderer.send('cookie:set-badge', Number(count) || 0),
   // Cookie calls this with its newest unread mail ({ id, subject, preview },
@@ -13,6 +23,13 @@ contextBridge.exposeInMainWorld('__cookieDesktop', {
       'cookie:set-latest-mail',
       mail ? { id: mail.id, subject: mail.subject, preview: mail.preview } : null,
     ),
+  // Cookie registers this so an OS-level or in-app mailto: link can open its
+  // composer. Anything that arrived first is handed over now.
+  onOpenMailto: (handler) => {
+    if (typeof handler !== 'function') return
+    openMailtoHandler = handler
+    for (const href of pendingOpenMailto.splice(0)) handler(href)
+  },
 })
 
 // Use Cookie's own router links so switching views keeps the page loaded

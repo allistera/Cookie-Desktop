@@ -25,6 +25,12 @@ Electron window adds these features:
   Downloads are verified against GitHub's SHA-256 digest and ad-hoc code
   signature, then swapped into place on restart while keeping your login.
 
+- **Default mail app.** Choose **Cookie → Set Cookie as Default Mail App…** (or
+  pick Cookie in Mail → Settings → General → Default email reader). Clicking a
+  `mailto:` link then opens Cookie's composer with its recipients, subject and
+  body filled in. Links clicked inside Cookie open the composer directly, both
+  here and in Cookie-Web in a browser.
+
 Links to other sites open in the default browser.
 
 ## Install a release
@@ -89,11 +95,12 @@ architecture.
 
 ## How it is laid out
 
-- `main.js` creates the window and owns hide-on-close, the Dock badge and
-  where links open.
+- `main.js` creates the window and owns hide-on-close, the Dock badge, the
+  default mail app registration, `mailto:` hand-off, and where links open.
 - `preload.js` supplies `navigator.setAppBadge` and `clearAppBadge` to the
   page, which Electron does not ship, takes the page's newest unread mail
-  for notifications, and reports the page's colours.
+  for notifications, delivers `mailto:` hand-offs to the page, and reports
+  the page's colours.
 - `titlebar.html` is the title bar the window draws on macOS in place of the
   system one, so it can take the page's colours in light and dark themes. It
   shows no title.

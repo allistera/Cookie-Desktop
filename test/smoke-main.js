@@ -6,8 +6,16 @@ const assert = require('node:assert/strict')
 const badges = []
 const opened = []
 const notified = []
+let defaultMailApp = false
 app.setBadgeCount = (count) => (badges.push(count), true)
 if (app.dock) app.dock.setBadge = (text) => badges.push(Number(text) || 0)
+Object.defineProperty(app, 'isPackaged', { value: true, configurable: true })
+app.isDefaultProtocolClient = (protocol) => protocol === 'mailto' && defaultMailApp
+app.setAsDefaultProtocolClient = (protocol) => {
+  if (protocol !== 'mailto') return false
+  defaultMailApp = true
+  return true
+}
 shell.openExternal = async (url) => void opened.push(url)
 Notification.isSupported = () => true
 Notification.prototype.show = function show() {
@@ -15,6 +23,9 @@ Notification.prototype.show = function show() {
 }
 
 require('../main.js')
+if (process.platform === 'darwin') {
+  app.emit('open-url', { preventDefault() {} }, 'mailto:startup@example.org?subject=Before%20load')
+}
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 async function until(check, label) {
@@ -97,11 +108,23 @@ app.whenReady().then(async () => {
 
     // Menu Bar Settings opens Cookie's Settings view without reloading.
     if (process.platform === 'darwin') {
-      const appSubmenu = Menu.getApplicationMenu()?.items[0]?.submenu?.items ?? []
-      const settingsItem = appSubmenu.find((item) => item.label === 'Settings…')
+      const appSubmenu = () => Menu.getApplicationMenu()?.items[0]?.submenu?.items ?? []
+      const settingsItem = appSubmenu().find((item) => item.label === 'Settings…')
       assert.ok(settingsItem, 'Settings… item should exist in the app menu')
       assert.equal(settingsItem.accelerator, 'Command+,')
       settingsItem.click()
+
+      const defaultMailItem = () =>
+        appSubmenu().find((item) => item.label.includes('Default Mail App'))
+      assert.equal(defaultMailItem()?.label, 'Set Cookie as Default Mail App…')
+      assert.equal(defaultMailItem()?.enabled, true)
+      defaultMailItem().click()
+      await until(() => defaultMailApp, 'Cookie to be set as the default mail app')
+      await until(
+        () => defaultMailItem()?.label === 'Cookie Is the Default Mail App',
+        'the menu to show Cookie as the default mail app',
+      )
+      assert.equal(defaultMailItem()?.enabled, false)
     } else {
       page.send('cookie:open-settings')
     }
@@ -114,6 +137,44 @@ app.whenReady().then(async () => {
     await run("window.open('https://example.com/', '_blank', 'noopener')")
     await until(() => opened.includes('https://example.com/'), 'the external link hand-off')
     assert.equal(BaseWindow.getAllWindows().length, 1)
+
+    // mailto: links reach the composer instead of another mail client,
+    // whether the page opened a window, navigated, or the OS delivered one.
+    if (process.platform === 'darwin') {
+      await until(
+        async () =>
+          (await run('window.__lastMailto')) === 'mailto:startup@example.org?subject=Before%20load',
+        'a mailto link delivered before the page loaded',
+      )
+    }
+    await run("window.open('mailto:compose@example.org?subject=Hi', '_blank')")
+    await until(
+      async () => (await run('window.__lastMailto')) === 'mailto:compose@example.org?subject=Hi',
+      'a window.open mailto link to open the composer',
+    )
+    assert.equal(BaseWindow.getAllWindows().length, 1)
+    await run("document.getElementById('mailto-link').click()")
+    await until(
+      async () => (await run('window.__lastMailto')) === 'mailto:link@example.org?subject=Hello',
+      'a mailto link click to open the composer',
+    )
+    if (process.platform === 'darwin') {
+      app.emit(
+        'open-url',
+        { preventDefault() {} },
+        'mailto:os@example.org?cc=other@example.org&subject=From%20the%20OS&body=Hello%0AWorld',
+      )
+      await until(
+        async () =>
+          (await run('window.__lastMailto')) ===
+          'mailto:os@example.org?cc=other@example.org&subject=From%20the%20OS&body=Hello%0AWorld',
+        'an OS mailto link to open the composer',
+      )
+    }
+    assert.equal(
+      opened.some((url) => url.startsWith('mailto:')),
+      false,
+    )
 
     win.close()
     await sleep(300)

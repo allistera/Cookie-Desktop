@@ -7,6 +7,11 @@ const {
   shortcutHintsCss,
   badgeCount,
   browserUserAgent,
+  MAILTO_SCHEME,
+  MAX_MAILTO_LENGTH,
+  isMailtoUrl,
+  mailtoFromArgv,
+  defaultMailMenuLabel,
   windowOpenTarget,
   newMailCount,
   newMailNotification,
@@ -129,10 +134,18 @@ test('windowOpenTarget keeps blank and same-origin windows in the app', () => {
   assert.equal(windowOpenTarget('https://mail.example.com/tasks/4', ORIGIN), 'app')
 })
 
-test('windowOpenTarget sends other web and mail links to the browser', () => {
+test('windowOpenTarget sends other web links to the browser', () => {
   assert.equal(windowOpenTarget('https://example.org/page', ORIGIN), 'browser')
   assert.equal(windowOpenTarget('HTTP://example.org/', ORIGIN), 'browser')
-  assert.equal(windowOpenTarget('mailto:someone@example.org', ORIGIN), 'browser')
+})
+
+test('windowOpenTarget sends mailto links to the composer', () => {
+  assert.equal(windowOpenTarget('mailto:someone@example.org', ORIGIN), 'composer')
+  assert.equal(windowOpenTarget('MAILTO:someone@example.org?subject=Hi', ORIGIN), 'composer')
+  assert.equal(
+    windowOpenTarget(`mailto:${'a'.repeat(MAX_MAILTO_LENGTH)}@example.org`, ORIGIN),
+    'nowhere',
+  )
 })
 
 test('windowOpenTarget drops schemes that could run code or read files', () => {
@@ -144,6 +157,38 @@ test('windowOpenTarget drops schemes that could run code or read files', () => {
   ]) {
     assert.equal(windowOpenTarget(url, ORIGIN), 'nowhere')
   }
+})
+
+test('isMailtoUrl accepts well-formed mailto links within the length limit', () => {
+  assert.equal(isMailtoUrl('mailto:someone@example.org'), true)
+  assert.equal(isMailtoUrl(' MAILTO:someone@example.org?subject=Hi%20there '), true)
+  assert.equal(isMailtoUrl('mailto:'), true)
+  for (const value of [
+    undefined,
+    null,
+    '',
+    'https://example.org',
+    'mailto',
+    'mailto:someone@example.org\nBcc: evil@example.org',
+    `mailto:${'a'.repeat(MAX_MAILTO_LENGTH)}@example.org`,
+  ]) {
+    assert.equal(isMailtoUrl(value), false)
+  }
+  assert.equal(MAILTO_SCHEME, 'mailto')
+})
+
+test('mailtoFromArgv finds the mailto argument and ignores the rest', () => {
+  assert.equal(
+    mailtoFromArgv(['Cookie', '--some-flag', 'mailto:someone@example.org?subject=Hi']),
+    'mailto:someone@example.org?subject=Hi',
+  )
+  assert.equal(mailtoFromArgv(['Cookie', '--some-flag']), null)
+  assert.equal(mailtoFromArgv(null), null)
+})
+
+test('defaultMailMenuLabel names the current default mail state', () => {
+  assert.equal(defaultMailMenuLabel(false), 'Set Cookie as Default Mail App…')
+  assert.equal(defaultMailMenuLabel(true), 'Cookie Is the Default Mail App')
 })
 
 test('newMailCount reports how far the unread count rose in the background', () => {
