@@ -10,8 +10,13 @@ const page = `<!doctype html><title>stand-in</title>
   [data-theme='dark'] body { background: #08090a; color: #f7f8f8 }
 </style>
 <a class="app-switcher-menu-item" href="/calendar">Calendar</a>
+<a id="mailto-link" href="mailto:link@example.org?subject=Hello">Mail</a>
 <button type="button" class="profile-trigger">Account</button>
 <script>
+  window.__lastMailto = null
+  window.__cookieDesktop.onOpenMailto((href) => {
+    window.__lastMailto = href
+  })
   navigator.setAppBadge(3)
   document.querySelector('.app-switcher-menu-item').addEventListener('click', (event) => {
     event.preventDefault()

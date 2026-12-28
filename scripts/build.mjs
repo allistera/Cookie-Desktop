@@ -43,6 +43,9 @@ try {
     icon: path.join(root, 'build', 'icon.icns'),
     appBundleId: 'online.infinitywave.cookie.desktop',
     appCategoryType: 'public.app-category.productivity',
+    // Lets the owner choose Cookie as their default mail app, and lets macOS
+    // hand mailto: links to it.
+    protocols: [{ name: 'Cookie Mail', schemes: ['mailto'] }],
     appVersion: pkg.version,
     ...(buildNumber !== null ? { buildVersion: String(buildNumber) } : {}),
     extraResource: [buildInfoPath],

@@ -38,6 +38,10 @@ let countedMailId = null
 // Whether Command is down, as the page was last told.
 let commandDown = false
 let updater = null
+// Whether Cookie's page is loaded and can receive mailto: links, and links
+// that arrived before it could.
+let appViewReady = false
+const pendingMailtos = []
 
 const isAppUrl = (url) => policy.isAppUrl(url, APP_ORIGIN)
 
@@ -47,8 +51,19 @@ function openSettings() {
   appView.webContents.send('cookie:open-settings')
 }
 
+function setDefaultMailApp() {
+  if (!app.setAsDefaultProtocolClient(policy.MAILTO_SCHEME)) {
+    dialog.showErrorBox(
+      'Could Not Set Default Mail App',
+      'Choose Cookie as the default email reader in Mail → Settings → General → Default email reader.',
+    )
+  }
+  buildAppMenu()
+}
+
 function buildAppMenu() {
   if (process.platform !== 'darwin' || !updater) return
+  const defaultMail = app.isDefaultProtocolClient(policy.MAILTO_SCHEME)
   const template = [
     {
       label: app.name,
@@ -65,6 +80,11 @@ function buildAppMenu() {
           accelerator: 'Command+,',
           click: openSettings,
         },
+        {
+          label: policy.defaultMailMenuLabel(defaultMail),
+          enabled: app.isPackaged && !defaultMail,
+          click: setDefaultMailApp,
+        },
         { type: 'separator' },
         { role: 'services' },
         { type: 'separator' },
@@ -80,6 +100,19 @@ function buildAppMenu() {
     { role: 'windowMenu' },
   ]
   Menu.setApplicationMenu(Menu.buildFromTemplate(template))
+}
+
+function flushPendingMailto() {
+  if (!appView || !appViewReady || !pendingMailtos.length) return
+  for (const url of pendingMailtos.splice(0)) appView.webContents.send('cookie:open-mailto', url)
+}
+
+function handleMailtoUrl(url) {
+  if (!policy.isMailtoUrl(url)) return
+  pendingMailtos.push(url.trim())
+  if (!app.isReady()) return
+  showMainWindow()
+  flushPendingMailto()
 }
 
 function showMainWindow() {
@@ -152,6 +185,7 @@ function paintTitleBar() {
 }
 
 function createMainWindow() {
+  appViewReady = false
   mainWindow = new BaseWindow({
     width: 1360,
     height: 880,
@@ -203,6 +237,8 @@ function createMainWindow() {
     paintTitleBar()
     // Typing goes to Cookie, not to whichever page was clicked last.
     appView.webContents.focus()
+    // The default mail app may have been changed in Mail's settings.
+    buildAppMenu()
   })
 
   // The red button and Cmd+W hide the window; only Quit ends the app.
@@ -215,13 +251,18 @@ function createMainWindow() {
     // A window does not close the pages it holds.
     appView.webContents.close()
     titleBar.webContents.close()
+    appViewReady = false
     mainWindow = appView = titleBar = null
   })
 
   // A fresh page load reports its whole unread count again; that first
   // report is where it starts counting from, not mail that just arrived.
   appView.webContents.on('did-start-navigation', (event) => {
-    if (event.isMainFrame && !event.isSameDocument) lastUnread = null
+    if (!event.isMainFrame || event.isSameDocument) return
+    // will-frame-navigate cancels a mailto: navigation and keeps this page.
+    if (policy.isMailtoUrl(event.url)) return
+    lastUnread = null
+    appViewReady = false
   })
 
   // A new page starts without the shortcut hints, and without Command held.
@@ -229,6 +270,8 @@ function createMainWindow() {
     commandDown = false
     if (isAppUrl(appView.webContents.getURL())) {
       void appView.webContents.insertCSS(policy.shortcutHintsCss())
+      appViewReady = true
+      flushPendingMailto()
     }
   })
 
@@ -242,11 +285,21 @@ function createMainWindow() {
     appView.webContents.send('cookie:switch-view', view)
   })
 
-  // Links out of the app belong in the real browser.
+  // Links out of the app belong in the real browser; mailto links open
+  // Cookie's composer instead of another mail client.
   appView.webContents.setWindowOpenHandler(({ url }) => {
     const target = policy.windowOpenTarget(url, APP_ORIGIN)
-    if (target === 'browser') void shell.openExternal(url)
+    if (target === 'composer') handleMailtoUrl(url)
+    else if (target === 'browser') void shell.openExternal(url)
     return { action: target === 'app' ? 'allow' : 'deny' }
+  })
+
+  // A mailto link that navigates instead of opening a window (a link without
+  // target, or a page setting location.href) opens the composer too.
+  appView.webContents.on('will-frame-navigate', (event) => {
+    if (!policy.isMailtoUrl(event.url)) return
+    event.preventDefault()
+    handleMailtoUrl(event.url)
   })
 
   void appView.webContents.loadURL(APP_URL)
@@ -274,7 +327,17 @@ function isFromApp(event) {
 if (!app.requestSingleInstanceLock()) {
   app.quit()
 } else {
-  app.on('second-instance', showMainWindow)
+  // macOS delivers a mailto: link as an Apple Event, often before the app is
+  // ready; listen now so a cold start does not miss it.
+  app.on('open-url', (event, url) => {
+    event.preventDefault()
+    handleMailtoUrl(url)
+  })
+  app.on('second-instance', (_event, argv) => {
+    const mailto = policy.mailtoFromArgv(argv)
+    if (mailto) handleMailtoUrl(mailto)
+    else showMainWindow()
+  })
   app.on('activate', showMainWindow)
   app.on('before-quit', () => {
     quitting = true
@@ -311,6 +374,8 @@ if (!app.requestSingleInstanceLock()) {
     })
     buildAppMenu()
     createMainWindow()
+    const startupMailto = policy.mailtoFromArgv(process.argv)
+    if (startupMailto) handleMailtoUrl(startupMailto)
     updater.startPeriodicChecks()
   })
 }
