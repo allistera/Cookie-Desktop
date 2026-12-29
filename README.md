@@ -13,7 +13,12 @@ Electron window adds these features:
   hide the window; click the Dock icon to bring it back. `Cmd+Q` quits.
 - **The Dock badge stays current while the window is closed.** The page keeps
   running in the background, and its existing `navigator.setAppBadge` calls
-  are routed to the Dock. Cookie-Web needs no desktop-specific code.
+  are routed to the Dock.
+
+- **Menu bar item with quick add.** The macOS menu bar shows the unread mail
+  count and today's next calendar event beside Cookie's icon. Click it to see
+  both summaries and quickly add a task (Inbox or Due today) or a note without
+  opening the main window.
 
 - **New mail raises a notification.** When the unread count rises while the
   window is closed or in the background, macOS shows the new email's subject
@@ -95,12 +100,18 @@ architecture.
 
 ## How it is laid out
 
-- `main.js` creates the window and owns hide-on-close, the Dock badge, the
-  default mail app registration, `mailto:` hand-off, and where links open.
+- `main.js` creates the window and macOS menu bar tray, and owns hide-on-close,
+  the Dock badge, the menu bar quick-add popover, the default mail app
+  registration, `mailto:` hand-off, and where links open.
 - `preload.js` supplies `navigator.setAppBadge` and `clearAppBadge` to the
   page, which Electron does not ship, takes the page's newest unread mail
-  for notifications, delivers `mailto:` hand-offs to the page, and reports
-  the page's colours.
+  and next calendar event, relays quick-add submissions and in-app navigation,
+  delivers `mailto:` and notification actions to the page, and reports the
+  page's colours.
+- `menubar.html`, `menubar.js`, and `menubar-preload.js` implement the macOS
+  menu bar quick-add popover for tasks and notes.
+- `assets/trayTemplate.png` and `assets/trayTemplate@2x.png` provide the
+  monochrome template icon for the macOS menu bar.
 - `titlebar.html` is the title bar the window draws on macOS in place of the
   system one, so it can take the page's colours in light and dark themes. It
   shows no title.

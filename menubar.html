@@ -1,0 +1,374 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; style-src 'unsafe-inline'; script-src 'self'"
+    />
+    <title>Cookie Quick Add</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: #f9f8f9;
+        --surface: #ffffff;
+        --surface-muted: #f1f0f3;
+        --border: rgba(40, 42, 48, 0.12);
+        --text: #282a30;
+        --text-muted: #666a73;
+        --accent: #3b5bdb;
+        --accent-hover: #314ec4;
+        --accent-text: #ffffff;
+        --success: #1f7a4c;
+        --error: #c92a2a;
+      }
+
+      :root[data-theme='dark'] {
+        --bg: #111317;
+        --surface: #1a1d24;
+        --surface-muted: #222630;
+        --border: rgba(247, 248, 248, 0.12);
+        --text: #f3f4f6;
+        --text-muted: #9ca3af;
+        --accent: #5c7cfa;
+        --accent-hover: #748ffc;
+        --accent-text: #ffffff;
+        --success: #51cf66;
+        --error: #ff6b6b;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        height: 100%;
+        margin: 0;
+        font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', system-ui, sans-serif;
+        font-size: 13px;
+        line-height: 1.4;
+        background: var(--bg);
+        color: var(--text);
+        -webkit-font-smoothing: antialiased;
+        user-select: none;
+        overflow: hidden;
+      }
+
+      .popover {
+        display: flex;
+        flex-direction: column;
+        height: 100%;
+        padding: 12px;
+        gap: 10px;
+      }
+
+      .summary {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+
+      .summary-pill {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        width: 100%;
+        padding: 7px 10px;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        background: var(--surface);
+        color: var(--text);
+        font: inherit;
+        text-align: left;
+        cursor: pointer;
+      }
+
+      .summary-pill:hover {
+        background: var(--surface-muted);
+      }
+
+      .pill-label {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        min-width: 0;
+      }
+
+      .pill-text {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .pill-meta {
+        flex-shrink: 0;
+        font-size: 12px;
+        color: var(--text-muted);
+      }
+
+      .unread-dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 999px;
+        background: var(--text-muted);
+        opacity: 0.45;
+        flex-shrink: 0;
+      }
+
+      .unread-dot[data-active='true'] {
+        background: var(--accent);
+        opacity: 1;
+      }
+
+      .tabs {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 4px;
+        padding: 3px;
+        border-radius: 8px;
+        background: var(--surface-muted);
+        border: 1px solid var(--border);
+      }
+
+      .tab {
+        padding: 5px 8px;
+        border: 0;
+        border-radius: 6px;
+        background: transparent;
+        color: var(--text-muted);
+        font: inherit;
+        font-weight: 500;
+        cursor: pointer;
+      }
+
+      .tab[aria-selected='true'] {
+        background: var(--surface);
+        color: var(--text);
+        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+      }
+
+      .quick-form {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        flex: 1;
+        min-height: 0;
+      }
+
+      .field {
+        width: 100%;
+        padding: 8px 10px;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        background: var(--surface);
+        color: var(--text);
+        font: inherit;
+        outline: none;
+        user-select: text;
+      }
+
+      .field:focus {
+        border-color: var(--accent);
+      }
+
+      .field-body {
+        flex: 1;
+        resize: none;
+        min-height: 68px;
+      }
+
+      .form-actions {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+
+      .due-toggle {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        color: var(--text-muted);
+        font-size: 12px;
+        cursor: pointer;
+      }
+
+      .due-toggle[hidden] {
+        display: none;
+      }
+
+      .due-toggle input {
+        margin: 0;
+        accent-color: var(--accent);
+      }
+
+      .hint {
+        font-size: 11px;
+        color: var(--text-muted);
+      }
+
+      .hint[hidden] {
+        display: none;
+      }
+
+      .primary-btn {
+        margin-left: auto;
+        padding: 6px 12px;
+        border: 0;
+        border-radius: 7px;
+        background: var(--accent);
+        color: var(--accent-text);
+        font: inherit;
+        font-weight: 500;
+        cursor: pointer;
+      }
+
+      .primary-btn:hover:not(:disabled) {
+        background: var(--accent-hover);
+      }
+
+      .primary-btn:disabled {
+        opacity: 0.55;
+        cursor: default;
+      }
+
+      .status-bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        min-height: 18px;
+        font-size: 12px;
+        color: var(--text-muted);
+      }
+
+      .status-bar[data-tone='success'] {
+        color: var(--success);
+      }
+
+      .status-bar[data-tone='error'] {
+        color: var(--error);
+      }
+
+      .status-open {
+        padding: 0;
+        border: 0;
+        background: transparent;
+        color: var(--accent);
+        font: inherit;
+        font-weight: 500;
+        cursor: pointer;
+      }
+
+      .status-open[hidden] {
+        display: none;
+      }
+
+      .footer {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding-top: 8px;
+        border-top: 1px solid var(--border);
+      }
+
+      .ghost-btn {
+        padding: 3px 6px;
+        border: 0;
+        border-radius: 6px;
+        background: transparent;
+        color: var(--text-muted);
+        font: inherit;
+        font-size: 12px;
+        cursor: pointer;
+      }
+
+      .ghost-btn:hover {
+        background: var(--surface-muted);
+        color: var(--text);
+      }
+    </style>
+  </head>
+  <body>
+    <main class="popover">
+      <section class="summary" aria-label="Status">
+        <button id="unread-btn" class="summary-pill" type="button">
+          <span class="pill-label">
+            <span id="unread-dot" class="unread-dot" data-active="false"></span>
+            <span id="unread-text" class="pill-text">0 unread emails</span>
+          </span>
+          <span class="pill-meta">Inbox</span>
+        </button>
+        <button id="event-btn" class="summary-pill" type="button">
+          <span class="pill-label">
+            <span id="event-text" class="pill-text">No more events today</span>
+          </span>
+          <span id="event-time" class="pill-meta">Calendar</span>
+        </button>
+      </section>
+
+      <div class="tabs" role="tablist" aria-label="Quick add type">
+        <button
+          id="tab-task"
+          class="tab"
+          type="button"
+          role="tab"
+          aria-selected="true"
+          data-kind="task"
+        >
+          Task
+        </button>
+        <button
+          id="tab-note"
+          class="tab"
+          type="button"
+          role="tab"
+          aria-selected="false"
+          data-kind="note"
+        >
+          Note
+        </button>
+      </div>
+
+      <form id="quick-form" class="quick-form">
+        <input
+          id="title-input"
+          class="field"
+          type="text"
+          maxlength="200"
+          autocomplete="off"
+          placeholder="Add a task…"
+          aria-label="Title"
+        />
+        <textarea
+          id="body-input"
+          class="field field-body"
+          maxlength="4000"
+          placeholder="Notes (optional)"
+          aria-label="Details"
+        ></textarea>
+        <div class="form-actions">
+          <label id="due-wrap" class="due-toggle">
+            <input id="due-today" type="checkbox" />
+            <span>Due today</span>
+          </label>
+          <span id="note-hint" class="hint" hidden>⌘↵ to save</span>
+          <button id="submit-btn" class="primary-btn" type="submit">Add task</button>
+        </div>
+      </form>
+
+      <div id="status-bar" class="status-bar" role="status" aria-live="polite">
+        <span id="status-text"></span>
+        <button id="status-open" class="status-open" type="button" hidden>Open</button>
+      </div>
+
+      <footer class="footer">
+        <button id="open-app-btn" class="ghost-btn" type="button">Open Cookie</button>
+        <button id="quit-btn" class="ghost-btn" type="button">Quit</button>
+      </footer>
+    </main>
+    <script src="menubar.js"></script>
+  </body>
+</html>

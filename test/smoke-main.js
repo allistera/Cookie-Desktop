@@ -1,14 +1,29 @@
 // Runs the real main process against a local page and checks the behaviour
 // the wrapper exists for. Started by scripts/smoke.mjs.
-const { app, BaseWindow, Menu, Notification, shell, webContents } = require('electron')
+const { app, BaseWindow, Menu, Notification, shell, Tray, webContents } = require('electron')
 const assert = require('node:assert/strict')
 
 const badges = []
 const opened = []
 const notified = []
+const trayTitles = []
+const trayTooltips = []
+let trayInstance = null
 let defaultMailApp = false
 app.setBadgeCount = (count) => (badges.push(count), true)
 if (app.dock) app.dock.setBadge = (text) => badges.push(Number(text) || 0)
+const originalSetTitle = Tray.prototype.setTitle
+Tray.prototype.setTitle = function setTitle(text, ...rest) {
+  trayInstance = this
+  trayTitles.push(text)
+  return originalSetTitle.call(this, text, ...rest)
+}
+const originalSetToolTip = Tray.prototype.setToolTip
+Tray.prototype.setToolTip = function setToolTip(text) {
+  trayInstance = this
+  trayTooltips.push(text)
+  return originalSetToolTip.call(this, text)
+}
 Object.defineProperty(app, 'isPackaged', { value: true, configurable: true })
 app.isDefaultProtocolClient = (protocol) => protocol === 'mailto' && defaultMailApp
 app.setAsDefaultProtocolClient = (protocol) => {
@@ -266,6 +281,92 @@ app.whenReady().then(async () => {
 
     app.emit('activate')
     await until(() => win.isVisible(), 'the window to reopen')
+
+    // On macOS, the Menu Bar item shows unread mail and the next event, and
+    // clicking it opens the quick-add popover for tasks and notes.
+    if (process.platform === 'darwin') {
+      assert.ok(trayInstance, 'the macOS menu bar tray should be created')
+      await until(() => trayTitles.at(-1) === '3', 'the menu bar to show unread mail count')
+
+      await run(
+        "window.__cookieDesktop.setNextEvent({ id: 'evt-1', title: 'Design Review', date: '2026-04-20', start: '14:30:00' })",
+      )
+      await until(
+        () => trayTitles.at(-1) === '3 · 14:30 Design Review',
+        'the menu bar to show unread mail and the next event',
+      )
+      assert.equal(trayTooltips.at(-1), 'Cookie — 3 unread · Next: 14:30 Design Review')
+
+      trayInstance.emit('click')
+      await until(() => Boolean(pageAt(/menubar\.html$/)), 'the menu bar popover page')
+      const popover = pageAt(/menubar\.html$/)
+      const runPopover = (code) => popover.executeJavaScript(code, true)
+      await until(
+        async () =>
+          (await runPopover("document.getElementById('unread-text').textContent")) ===
+          '3 unread emails',
+        'the popover to display unread count',
+      )
+      assert.equal(
+        await runPopover("document.getElementById('event-text').textContent"),
+        'Design Review',
+      )
+      assert.equal(await runPopover("document.getElementById('event-time').textContent"), '14:30')
+
+      // Quick-add a task due today.
+      await runPopover(`(() => {
+        const title = document.getElementById('title-input')
+        title.value = 'Buy coffee'
+        title.dispatchEvent(new Event('input', { bubbles: true }))
+        document.getElementById('due-today').checked = true
+        document.getElementById('quick-form').requestSubmit()
+      })()`)
+      await until(
+        async () => (await run('window.__quickAdds.length')) === 1,
+        'the quick-add task to reach the page',
+      )
+      const firstQuickAdd = await run('window.__quickAdds[0]')
+      assert.equal(firstQuickAdd.kind, 'task')
+      assert.equal(firstQuickAdd.title, 'Buy coffee')
+      assert.equal(firstQuickAdd.dueToday, true)
+      await until(
+        async () =>
+          (await runPopover("document.getElementById('status-text').textContent")) === 'Task added',
+        'the popover to confirm the added task',
+      )
+
+      // Switch to Note and quick-add a note, then click Open to navigate the app.
+      await runPopover(`(() => {
+        document.getElementById('tab-note').click()
+        const title = document.getElementById('title-input')
+        title.value = 'Meeting notes'
+        title.dispatchEvent(new Event('input', { bubbles: true }))
+        document.getElementById('body-input').value = 'Line 1\\nLine 2'
+        document.getElementById('quick-form').requestSubmit()
+      })()`)
+      await until(
+        async () => (await run('window.__quickAdds.length')) === 2,
+        'the quick-add note to reach the page',
+      )
+      const secondQuickAdd = await run('window.__quickAdds[1]')
+      assert.equal(secondQuickAdd.kind, 'note')
+      assert.equal(secondQuickAdd.title, 'Meeting notes')
+      assert.equal(secondQuickAdd.body, 'Line 1\nLine 2')
+      await until(
+        async () =>
+          (await runPopover("document.getElementById('status-text').textContent")) === 'Note saved',
+        'the popover to confirm the saved note',
+      )
+
+      await runPopover("document.getElementById('status-open').click()")
+      await until(
+        () => new URL(page.getURL()).pathname === '/documents/qa-note-1',
+        'Open in the popover to navigate Cookie to the new note',
+      )
+
+      await run('window.__cookieDesktop.setNextEvent(null)')
+      await until(() => trayTitles.at(-1) === '3', 'clearing the next event in the menu bar')
+    }
 
     console.log('SMOKE PASS')
     app.exit(0)

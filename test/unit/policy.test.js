@@ -18,6 +18,12 @@ const {
   notificationActionByIndex,
   notificationActionShouldFocus,
   mailSummary,
+  nextEventSummary,
+  menuBarTitle,
+  menuBarTooltip,
+  popoverBounds,
+  quickAddInput,
+  isAppRelativePath,
   titleBarHeight,
   DEFAULT_CHROME,
   chromeColors,
@@ -468,4 +474,114 @@ test('appBundlePath finds the enclosing .app bundle', () => {
   )
   assert.equal(appBundlePath('/usr/local/bin/electron'), null)
   assert.equal(appBundlePath(null), null)
+})
+
+test('nextEventSummary keeps tidy event fields and drops malformed reports', () => {
+  assert.deepEqual(
+    nextEventSummary({
+      id: 'evt-1',
+      title: '  Design   Review ',
+      date: '2026-04-20',
+      start: '14:30:00',
+      extra: true,
+    }),
+    { id: 'evt-1', title: 'Design Review', date: '2026-04-20', start: '14:30' },
+  )
+  assert.deepEqual(nextEventSummary({ title: 'Standup', date: 'bad', start: '09:00' }), {
+    id: '',
+    title: 'Standup',
+    date: '',
+    start: '09:00',
+  })
+  for (const report of [
+    null,
+    undefined,
+    'evt',
+    {},
+    { title: '', start: '09:00' },
+    { title: 'Standup', start: '9am' },
+  ]) {
+    assert.equal(nextEventSummary(report), null)
+  }
+})
+
+test('menuBarTitle formats unread count and next event compactly', () => {
+  assert.equal(menuBarTitle(0, null), '')
+  assert.equal(menuBarTitle(5, null), '5')
+  assert.equal(menuBarTitle(0, { start: '09:30', title: 'Standup' }), '09:30 Standup')
+  assert.equal(menuBarTitle(4, { start: '09:30', title: 'Standup' }), '4 · 09:30 Standup')
+  assert.equal(
+    menuBarTitle(2, { start: '14:00', title: 'Quarterly Architecture Review' }),
+    '2 · 14:00 Quarterly Archite…',
+  )
+})
+
+test('menuBarTooltip summarises unread mail and the next event', () => {
+  assert.equal(menuBarTooltip(0, null), 'Cookie — 0 unread')
+  assert.equal(
+    menuBarTooltip(3, { start: '14:30', title: 'Design Review' }),
+    'Cookie — 3 unread · Next: 14:30 Design Review',
+  )
+})
+
+test('popoverBounds centres beneath the tray icon and clamps inside the work area', () => {
+  const workArea = { x: 0, y: 25, width: 1440, height: 875 }
+  const size = { width: 340, height: 356 }
+  assert.deepEqual(popoverBounds({ x: 700, y: 0, width: 40, height: 24 }, workArea, size), {
+    x: 550,
+    y: 29,
+    width: 340,
+    height: 356,
+  })
+  // Near the right edge of the display, the popover clamps with an 8px margin.
+  assert.deepEqual(popoverBounds({ x: 1380, y: 0, width: 50, height: 24 }, workArea, size), {
+    x: 1092,
+    y: 29,
+    width: 340,
+    height: 356,
+  })
+  // Near the left edge, it clamps to x + 8.
+  assert.deepEqual(popoverBounds({ x: 10, y: 0, width: 20, height: 24 }, workArea, size), {
+    x: 8,
+    y: 29,
+    width: 340,
+    height: 356,
+  })
+})
+
+test('quickAddInput validates task and note payloads', () => {
+  assert.deepEqual(
+    quickAddInput({ kind: 'task', title: '  Buy milk ', body: '2%\r\nOat', dueToday: true }),
+    { kind: 'task', title: 'Buy milk', body: '2%\nOat', dueToday: true },
+  )
+  assert.deepEqual(
+    quickAddInput({ kind: 'note', title: 'Ideas', body: 'Line 1\r\nLine 2', dueToday: true }),
+    { kind: 'note', title: 'Ideas', body: 'Line 1\nLine 2', dueToday: false },
+  )
+  for (const invalid of [
+    null,
+    {},
+    { kind: 'email', title: 'Hi' },
+    { kind: 'task', title: '   ' },
+    { kind: 'note', title: 123 },
+  ]) {
+    assert.equal(quickAddInput(invalid), null)
+  }
+})
+
+test('isAppRelativePath permits only clean relative SPA routes', () => {
+  assert.equal(isAppRelativePath('/inbox'), true)
+  assert.equal(isAppRelativePath('/calendar?date=2026-04-20&event=evt-1'), true)
+  assert.equal(isAppRelativePath('/documents/doc-1'), true)
+  for (const bad of [
+    '',
+    'inbox',
+    '//evil.test/inbox',
+    'https://mail.example.com/inbox',
+    '/inbox\nEvil',
+    `/${'a'.repeat(501)}`,
+    null,
+  ]) {
+    assert.equal(isAppRelativePath(bad), false)
+  }
 })

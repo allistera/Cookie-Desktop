@@ -2,12 +2,16 @@
 const {
   app,
   BaseWindow,
+  BrowserWindow,
   dialog,
   ipcMain,
   Menu,
+  nativeImage,
   Notification,
+  screen,
   session,
   shell,
+  Tray,
   WebContentsView,
 } = require('electron')
 const path = require('node:path')
@@ -24,11 +28,15 @@ let mainWindow = null
 // to match it.
 let appView = null
 let titleBar = null
+let tray = null
+let menuBarWindow = null
 let chrome = policy.DEFAULT_CHROME
 let title = 'Cookie'
 let quitting = false
 // Unread count last reported by the current page load; null until it reports.
 let lastUnread = null
+let currentUnread = 0
+let nextEvent = null
 // Held so the notification is not garbage collected before it is clicked.
 let newMailNotification = null
 // The page's newest unread mail, and its id as of the last unread count: a
@@ -43,6 +51,16 @@ let updater = null
 let appViewReady = false
 const pendingMailtos = []
 const pendingNotificationActions = []
+const pendingOpenPaths = []
+const pendingQuickAdds = new Map()
+let quickAddSeq = 0
+
+const POPOVER_SIZE = { width: 340, height: 356 }
+const QUICK_ADD_TIMEOUT_MS = 15000
+// Clicking the tray icon while the popover is open blurs it right before the
+// tray's click event arrives; suppress re-opening within this window.
+const POPOVER_REOPEN_GUARD_MS = 200
+let lastMenuBarBlurAt = 0
 
 const isAppUrl = (url) => policy.isAppUrl(url, APP_ORIGIN)
 
@@ -115,6 +133,160 @@ function flushPendingNotificationActions() {
   }
 }
 
+function flushPendingOpenPaths() {
+  if (!appView || !appViewReady || !pendingOpenPaths.length) return
+  for (const targetPath of pendingOpenPaths.splice(0)) {
+    appView.webContents.send('cookie:open-path', targetPath)
+  }
+}
+
+function sendOpenPath(targetPath) {
+  if (!policy.isAppRelativePath(targetPath)) return
+  hideMenuBarPopover()
+  pendingOpenPaths.push(targetPath)
+  if (!app.isReady()) return
+  showMainWindow()
+  flushPendingOpenPaths()
+}
+
+function sendMenuBarState() {
+  if (!menuBarWindow || menuBarWindow.isDestroyed()) return
+  menuBarWindow.webContents.send('cookie:menubar-state', {
+    unread: currentUnread,
+    nextEvent,
+    chrome,
+  })
+}
+
+function updateMenuBar() {
+  if (tray && !tray.isDestroyed()) {
+    tray.setTitle(policy.menuBarTitle(currentUnread, nextEvent))
+    tray.setToolTip(policy.menuBarTooltip(currentUnread, nextEvent))
+  }
+  sendMenuBarState()
+}
+
+function hideMenuBarPopover() {
+  if (menuBarWindow && !menuBarWindow.isDestroyed() && menuBarWindow.isVisible()) {
+    menuBarWindow.hide()
+  }
+}
+
+function ensureMenuBarWindow() {
+  if (menuBarWindow && !menuBarWindow.isDestroyed()) return menuBarWindow
+  menuBarWindow = new BrowserWindow({
+    width: POPOVER_SIZE.width,
+    height: POPOVER_SIZE.height,
+    show: false,
+    resizable: false,
+    movable: false,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    skipTaskbar: true,
+    alwaysOnTop: true,
+    frame: false,
+    backgroundColor: chrome.background,
+    webPreferences: {
+      preload: path.join(__dirname, 'menubar-preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  })
+  if (process.platform === 'darwin') {
+    menuBarWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
+  }
+  menuBarWindow.on('blur', () => {
+    if (menuBarWindow && !menuBarWindow.isDestroyed() && menuBarWindow.isVisible()) {
+      lastMenuBarBlurAt = Date.now()
+    }
+    hideMenuBarPopover()
+  })
+  menuBarWindow.on('closed', () => {
+    menuBarWindow = null
+  })
+  menuBarWindow.webContents.on('did-finish-load', () => {
+    sendMenuBarState()
+    if (menuBarWindow && !menuBarWindow.isDestroyed() && menuBarWindow.isVisible()) {
+      menuBarWindow.webContents.send('cookie:menubar-shown')
+    }
+  })
+  void menuBarWindow.loadFile(path.join(__dirname, 'menubar.html'))
+  return menuBarWindow
+}
+
+function toggleMenuBarPopover() {
+  if (!tray || tray.isDestroyed()) return
+  const popover = ensureMenuBarWindow()
+  if (popover.isVisible()) {
+    hideMenuBarPopover()
+    return
+  }
+  if (Date.now() - lastMenuBarBlurAt < POPOVER_REOPEN_GUARD_MS) return
+  const trayBounds = tray.getBounds()
+  const display = screen.getDisplayMatching(trayBounds)
+  const bounds = policy.popoverBounds(trayBounds, display.workArea, POPOVER_SIZE)
+  popover.setBackgroundColor(chrome.background)
+  popover.setBounds(bounds, false)
+  sendMenuBarState()
+  popover.show()
+  popover.focus()
+  popover.webContents.send('cookie:menubar-shown')
+}
+
+function createTray() {
+  if (process.platform !== 'darwin' || tray) return
+  const icon = nativeImage.createFromPath(path.join(__dirname, 'assets', 'trayTemplate.png'))
+  icon.setTemplateImage(true)
+  tray = new Tray(icon)
+  updateMenuBar()
+  tray.on('click', () => toggleMenuBarPopover())
+  tray.on('right-click', () => {
+    hideMenuBarPopover()
+    tray.popUpContextMenu(
+      Menu.buildFromTemplate([
+        { label: 'Open Cookie', click: showMainWindow },
+        { label: 'Settings…', click: openSettings },
+        { type: 'separator' },
+        { role: 'quit' },
+      ]),
+    )
+  })
+}
+
+function settlePendingQuickAdds(errorMessage) {
+  for (const [requestId, entry] of pendingQuickAdds.entries()) {
+    clearTimeout(entry.timer)
+    pendingQuickAdds.delete(requestId)
+    entry.resolve({ ok: false, error: errorMessage })
+  }
+}
+
+function isFromMenuBar(event) {
+  return Boolean(
+    menuBarWindow && !menuBarWindow.isDestroyed() && event.sender === menuBarWindow.webContents,
+  )
+}
+
+function handleMenuBarQuickAdd(event, rawInput) {
+  if (!isFromMenuBar(event)) return { ok: false, error: 'Not allowed.' }
+  const input = policy.quickAddInput(rawInput)
+  if (!input) return { ok: false, error: 'Enter a title first.' }
+  if (!appView || !appViewReady || !isAppUrl(appView.webContents.getURL())) {
+    return { ok: false, error: 'Cookie is still loading. Try again in a moment.' }
+  }
+  const requestId = `qa-${++quickAddSeq}`
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      pendingQuickAdds.delete(requestId)
+      resolve({ ok: false, error: 'Request timed out. Please try again.' })
+    }, QUICK_ADD_TIMEOUT_MS)
+    pendingQuickAdds.set(requestId, { resolve, timer })
+    appView.webContents.send('cookie:quick-add', { requestId, ...input })
+  })
+}
+
 function sendNotificationAction(payload) {
   if (!payload?.messageId || !payload?.action) return
   pendingNotificationActions.push(payload)
@@ -149,8 +321,10 @@ function hideMainWindow() {
 
 function setBadge(count) {
   const unread = policy.badgeCount(count)
+  currentUnread = unread
   if (process.platform === 'darwin') app.dock.setBadge(unread > 0 ? String(unread) : '')
   else app.setBadgeCount(unread)
+  updateMenuBar()
 
   const windowActive = mainWindow.isVisible() && mainWindow.isFocused()
   const arrived = policy.newMailCount(lastUnread, unread, windowActive)
@@ -288,7 +462,11 @@ function createMainWindow() {
     // will-frame-navigate cancels a mailto: navigation and keeps this page.
     if (policy.isMailtoUrl(event.url)) return
     lastUnread = null
+    currentUnread = 0
+    nextEvent = null
     appViewReady = false
+    settlePendingQuickAdds('Cookie reloaded. Please try again.')
+    updateMenuBar()
   })
 
   // A new page starts without the shortcut hints, and without Command held.
@@ -299,6 +477,7 @@ function createMainWindow() {
       appViewReady = true
       flushPendingMailto()
       flushPendingNotificationActions()
+      flushPendingOpenPaths()
     }
   })
 
@@ -368,6 +547,9 @@ if (!app.requestSingleInstanceLock()) {
   app.on('activate', showMainWindow)
   app.on('before-quit', () => {
     quitting = true
+    settlePendingQuickAdds('Cookie is quitting.')
+    if (menuBarWindow && !menuBarWindow.isDestroyed()) menuBarWindow.destroy()
+    if (tray && !tray.isDestroyed()) tray.destroy()
   })
   app.on('will-quit', () => {
     updater?.cleanup()
@@ -378,11 +560,50 @@ if (!app.requestSingleInstanceLock()) {
   ipcMain.on('cookie:set-latest-mail', (event, report) => {
     if (isFromApp(event)) latestMail = policy.mailSummary(report)
   })
+  ipcMain.on('cookie:set-next-event', (event, report) => {
+    if (!isFromApp(event)) return
+    nextEvent = policy.nextEventSummary(report)
+    updateMenuBar()
+  })
+  ipcMain.on('cookie:quick-add-result', (event, result) => {
+    if (!isFromApp(event)) return
+    const requestId = typeof result?.requestId === 'string' ? result.requestId : ''
+    const entry = pendingQuickAdds.get(requestId)
+    if (!entry) return
+    clearTimeout(entry.timer)
+    pendingQuickAdds.delete(requestId)
+    entry.resolve({
+      ok: result.ok === true,
+      id: typeof result.id === 'string' ? result.id : '',
+      title: typeof result.title === 'string' ? result.title : '',
+      path: policy.isAppRelativePath(result.path) ? result.path : '',
+      error: typeof result.error === 'string' ? result.error : '',
+    })
+  })
+  ipcMain.handle('cookie:menubar-quick-add', handleMenuBarQuickAdd)
+  ipcMain.on('cookie:menubar-open-path', (event, targetPath) => {
+    if (isFromMenuBar(event)) sendOpenPath(targetPath)
+  })
+  ipcMain.on('cookie:menubar-open-app', (event) => {
+    if (!isFromMenuBar(event)) return
+    hideMenuBarPopover()
+    showMainWindow()
+  })
+  ipcMain.on('cookie:menubar-hide', (event) => {
+    if (isFromMenuBar(event)) hideMenuBarPopover()
+  })
+  ipcMain.on('cookie:menubar-quit', (event) => {
+    if (isFromMenuBar(event)) app.quit()
+  })
   ipcMain.on('cookie:set-chrome', (event, report) => {
     const colors = isFromApp(event) && policy.chromeColors(report)
     if (!colors) return
     chrome = colors
     paintTitleBar()
+    if (menuBarWindow && !menuBarWindow.isDestroyed()) {
+      menuBarWindow.setBackgroundColor(chrome.background)
+    }
+    sendMenuBarState()
   })
 
   void app.whenReady().then(() => {
@@ -401,6 +622,7 @@ if (!app.requestSingleInstanceLock()) {
     })
     buildAppMenu()
     createMainWindow()
+    createTray()
     const startupMailto = policy.mailtoFromArgv(process.argv)
     if (startupMailto) handleMailtoUrl(startupMailto)
     updater.startPeriodicChecks()

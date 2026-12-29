@@ -16,9 +16,9 @@ export default defineConfig([
     files: ['**/*.mjs'],
     languageOptions: { sourceType: 'module', globals: globals.node },
   },
-  // The preload script also defines code that runs in the page itself.
+  // The preload and menu bar scripts run in renderer/page contexts.
   {
-    files: ['preload.js'],
+    files: ['preload.js', 'menubar.js'],
     languageOptions: { globals: globals.browser },
   },
 
