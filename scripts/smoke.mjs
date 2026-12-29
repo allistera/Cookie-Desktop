@@ -14,8 +14,12 @@ const page = `<!doctype html><title>stand-in</title>
 <button type="button" class="profile-trigger">Account</button>
 <script>
   window.__lastMailto = null
+  window.__notificationActions = []
   window.__cookieDesktop.onOpenMailto((href) => {
     window.__lastMailto = href
+  })
+  window.__cookieDesktop.onNotificationAction((payload) => {
+    window.__notificationActions.push(payload)
   })
   navigator.setAppBadge(3)
   document.querySelector('.app-switcher-menu-item').addEventListener('click', (event) => {

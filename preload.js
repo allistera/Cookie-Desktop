@@ -3,14 +3,25 @@
 // Dock; the web app needs no desktop-specific code.
 const { contextBridge, ipcRenderer } = require('electron')
 
-// mailto links can arrive before the page has registered its handler; hold
-// them until it does.
+// mailto links and notification actions can arrive before the page has
+// registered its handlers; hold them until it does.
 let openMailtoHandler = null
 const pendingOpenMailto = []
 ipcRenderer.on('cookie:open-mailto', (_event, href) => {
   if (typeof href !== 'string' || !href) return
   if (openMailtoHandler) openMailtoHandler(href)
   else pendingOpenMailto.push(href)
+})
+
+let notificationActionHandler = null
+const pendingNotificationActions = []
+ipcRenderer.on('cookie:notification-action', (_event, payload) => {
+  if (!payload || typeof payload.action !== 'string' || typeof payload.messageId !== 'string') {
+    return
+  }
+  const next = { action: payload.action, messageId: payload.messageId }
+  if (notificationActionHandler) notificationActionHandler(next)
+  else pendingNotificationActions.push(next)
 })
 
 contextBridge.exposeInMainWorld('__cookieDesktop', {
@@ -29,6 +40,13 @@ contextBridge.exposeInMainWorld('__cookieDesktop', {
     if (typeof handler !== 'function') return
     openMailtoHandler = handler
     for (const href of pendingOpenMailto.splice(0)) handler(href)
+  },
+  // Cookie registers this so a click or Done / Snooze / Reply button on a
+  // native notification acts on that email in the SPA.
+  onNotificationAction: (handler) => {
+    if (typeof handler !== 'function') return
+    notificationActionHandler = handler
+    for (const payload of pendingNotificationActions.splice(0)) handler(payload)
   },
 })
 

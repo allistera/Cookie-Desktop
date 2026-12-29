@@ -19,7 +19,12 @@ app.setAsDefaultProtocolClient = (protocol) => {
 shell.openExternal = async (url) => void opened.push(url)
 Notification.isSupported = () => true
 Notification.prototype.show = function show() {
-  notified.push({ title: this.title, body: this.body })
+  notified.push({
+    title: this.title,
+    body: this.body,
+    actions: this.actions,
+    instance: this,
+  })
 }
 
 require('../main.js')
@@ -187,19 +192,69 @@ app.whenReady().then(async () => {
     await until(() => badges.at(-1) === 7, 'a badge update while hidden')
 
     // The page's first count and the fall to zero were not news; this rise is.
-    assert.deepEqual(notified, [{ title: '7 new emails', body: '7 unread in your inbox' }])
+    assert.deepEqual(
+      notified.map(({ title, body }) => ({ title, body })),
+      [{ title: '7 new emails', body: '7 unread in your inbox' }],
+    )
 
-    // Told which mail arrived, the next notification shows it.
+    // Told which mail arrived, the next notification shows it with Done, Snooze and Reply actions.
     await run(
       "window.__cookieDesktop.setLatestMail({ id: 'm1', subject: 'Lunch?', preview: 'Free at noon' })",
     )
     await run('navigator.setAppBadge(8)')
     await until(() => notified.length === 2, 'the notification for a named mail')
-    assert.deepEqual(notified[1], { title: 'Lunch?', body: 'Free at noon' })
+    assert.equal(notified[1].title, 'Lunch?')
+    assert.equal(notified[1].body, 'Free at noon')
+    assert.deepEqual(notified[1].actions, [
+      { type: 'button', text: 'Done' },
+      { type: 'button', text: 'Snooze' },
+      { type: 'button', text: 'Reply' },
+    ])
+
+    // Done and Snooze deliver the action to the page without showing the hidden window;
+    // Reply brings the window forward and delivers the action.
+    notified[1].instance.emit('action', {}, 0)
+    await until(
+      async () => (await run('window.__notificationActions.length')) === 1,
+      'the Done notification action',
+    )
+    assert.deepEqual(await run('window.__notificationActions[0]'), {
+      action: 'done',
+      messageId: 'm1',
+    })
+    assert.equal(win.isVisible(), false, 'Done must not steal focus')
+
+    notified[1].instance.emit('action', {}, 1)
+    await until(
+      async () => (await run('window.__notificationActions.length')) === 2,
+      'the Snooze notification action',
+    )
+    assert.deepEqual(await run('window.__notificationActions[1]'), {
+      action: 'snooze',
+      messageId: 'm1',
+    })
+    assert.equal(win.isVisible(), false, 'Snooze must not steal focus')
+
+    notified[1].instance.emit('action', {}, 2)
+    await until(
+      async () => (await run('window.__notificationActions.length')) === 3,
+      'the Reply notification action',
+    )
+    assert.deepEqual(await run('window.__notificationActions[2]'), {
+      action: 'reply',
+      messageId: 'm1',
+    })
+    await until(() => win.isVisible(), 'Reply to reopen the window')
+
+    // Hide again so the next badge rise is announced as backgrounded mail.
+    win.close()
+    await sleep(300)
+
     // The same mail is not announced as new a second time.
     await run('navigator.setAppBadge(9)')
     await until(() => notified.length === 3, 'the notification for an unnamed mail')
-    assert.deepEqual(notified[2], { title: 'New email', body: '9 unread in your inbox' })
+    assert.equal(notified[2].title, 'New email')
+    assert.equal(notified[2].body, '9 unread in your inbox')
 
     // A reload reports the page's whole count again. It is higher than the
     // last count here, and still must not be taken for new mail.
