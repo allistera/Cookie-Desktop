@@ -15,11 +15,33 @@ const page = `<!doctype html><title>stand-in</title>
 <script>
   window.__lastMailto = null
   window.__notificationActions = []
+  window.__quickAdds = []
+  window.__openedPaths = []
   window.__cookieDesktop.onOpenMailto((href) => {
     window.__lastMailto = href
   })
   window.__cookieDesktop.onNotificationAction((payload) => {
     window.__notificationActions.push(payload)
+  })
+  window.__cookieDesktop.onQuickAdd((payload) => {
+    window.__quickAdds.push(payload)
+    const path =
+      payload.kind === 'task'
+        ? payload.dueToday
+          ? '/tasks?project=today'
+          : '/tasks?project=inbox'
+        : '/documents/qa-note-1'
+    window.__cookieDesktop.sendQuickAddResult({
+      requestId: payload.requestId,
+      ok: true,
+      id: 'qa-1',
+      title: payload.title,
+      path,
+    })
+  })
+  window.__cookieDesktop.onOpenPath((targetPath) => {
+    window.__openedPaths.push(targetPath)
+    history.pushState(null, '', targetPath)
   })
   navigator.setAppBadge(3)
   document.querySelector('.app-switcher-menu-item').addEventListener('click', (event) => {

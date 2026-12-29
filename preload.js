@@ -24,6 +24,29 @@ ipcRenderer.on('cookie:notification-action', (_event, payload) => {
   else pendingNotificationActions.push(next)
 })
 
+let quickAddHandler = null
+const pendingQuickAdds = []
+ipcRenderer.on('cookie:quick-add', (_event, payload) => {
+  if (!payload || typeof payload.requestId !== 'string') return
+  const next = {
+    requestId: payload.requestId,
+    kind: payload.kind,
+    title: payload.title,
+    body: payload.body,
+    dueToday: payload.dueToday === true,
+  }
+  if (quickAddHandler) quickAddHandler(next)
+  else pendingQuickAdds.push(next)
+})
+
+let openPathHandler = null
+const pendingOpenPaths = []
+ipcRenderer.on('cookie:open-path', (_event, targetPath) => {
+  if (typeof targetPath !== 'string' || !targetPath) return
+  if (openPathHandler) openPathHandler(targetPath)
+  else pendingOpenPaths.push(targetPath)
+})
+
 contextBridge.exposeInMainWorld('__cookieDesktop', {
   setBadge: (count) => ipcRenderer.send('cookie:set-badge', Number(count) || 0),
   // Cookie calls this with its newest unread mail ({ id, subject, preview },
@@ -33,6 +56,13 @@ contextBridge.exposeInMainWorld('__cookieDesktop', {
     ipcRenderer.send(
       'cookie:set-latest-mail',
       mail ? { id: mail.id, subject: mail.subject, preview: mail.preview } : null,
+    ),
+  // Cookie calls this with today's next upcoming calendar event
+  // ({ id, title, date, start }, or null) for the macOS menu bar item.
+  setNextEvent: (event) =>
+    ipcRenderer.send(
+      'cookie:set-next-event',
+      event ? { id: event.id, title: event.title, date: event.date, start: event.start } : null,
     ),
   // Cookie registers this so an OS-level or in-app mailto: link can open its
   // composer. Anything that arrived first is handed over now.
@@ -47,6 +77,22 @@ contextBridge.exposeInMainWorld('__cookieDesktop', {
     if (typeof handler !== 'function') return
     notificationActionHandler = handler
     for (const payload of pendingNotificationActions.splice(0)) handler(payload)
+  },
+  // Cookie registers this to handle quick-add task/note submissions from the
+  // macOS menu bar popover and responds via sendQuickAddResult.
+  onQuickAdd: (handler) => {
+    if (typeof handler !== 'function') return
+    quickAddHandler = handler
+    for (const payload of pendingQuickAdds.splice(0)) handler(payload)
+  },
+  sendQuickAddResult: (result) =>
+    ipcRenderer.send('cookie:quick-add-result', result && typeof result === 'object' ? result : {}),
+  // Cookie registers this so clicking a summary item or created task/note in
+  // the menu bar popover navigates inside the SPA.
+  onOpenPath: (handler) => {
+    if (typeof handler !== 'function') return
+    openPathHandler = handler
+    for (const targetPath of pendingOpenPaths.splice(0)) handler(targetPath)
   },
 })
 
