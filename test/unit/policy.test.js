@@ -15,6 +15,8 @@ const {
   windowOpenTarget,
   newMailCount,
   newMailNotification,
+  notificationActionByIndex,
+  notificationActionShouldFocus,
   mailSummary,
   titleBarHeight,
   DEFAULT_CHROME,
@@ -250,15 +252,22 @@ test('chromeColors rejects anything that is not two plain colours', () => {
   }
 })
 
-test('newMailNotification shows the subject and preview of the mail that arrived', () => {
+test('newMailNotification shows the subject, preview and actions of the mail that arrived', () => {
   const mail = { id: 'm1', subject: 'Lunch on Friday?', preview: 'Are you free at noon' }
+  const expectedActions = [
+    { type: 'button', text: 'Done' },
+    { type: 'button', text: 'Snooze' },
+    { type: 'button', text: 'Reply' },
+  ]
   assert.deepEqual(newMailNotification(1, 6, mail), {
     title: 'Lunch on Friday?',
     body: 'Are you free at noon',
+    actions: expectedActions,
   })
   assert.deepEqual(newMailNotification(3, 8, mail), {
     title: 'Lunch on Friday?',
     body: 'Are you free at noon',
+    actions: expectedActions,
   })
 })
 
@@ -266,7 +275,24 @@ test('newMailNotification fills in for a missing subject or preview', () => {
   assert.deepEqual(newMailNotification(1, 6, { id: 'm1', subject: '', preview: '' }), {
     title: '(No subject)',
     body: '6 unread in your inbox',
+    actions: [
+      { type: 'button', text: 'Done' },
+      { type: 'button', text: 'Snooze' },
+      { type: 'button', text: 'Reply' },
+    ],
   })
+})
+
+test('notificationActionByIndex maps Done, Snooze and Reply and chooses focus policy', () => {
+  assert.equal(notificationActionByIndex(0), 'done')
+  assert.equal(notificationActionByIndex(1), 'snooze')
+  assert.equal(notificationActionByIndex(2), 'reply')
+  assert.equal(notificationActionByIndex(-1), null)
+  assert.equal(notificationActionByIndex(3), null)
+  assert.equal(notificationActionShouldFocus('done'), false)
+  assert.equal(notificationActionShouldFocus('snooze'), false)
+  assert.equal(notificationActionShouldFocus('reply'), true)
+  assert.equal(notificationActionShouldFocus('open'), true)
 })
 
 test('mailSummary keeps only tidy text of a reasonable length', () => {

@@ -38,10 +38,11 @@ let countedMailId = null
 // Whether Command is down, as the page was last told.
 let commandDown = false
 let updater = null
-// Whether Cookie's page is loaded and can receive mailto: links, and links
-// that arrived before it could.
+// Whether Cookie's page is loaded and can receive mailto: links or
+// notification actions, and any that arrived before it could.
 let appViewReady = false
 const pendingMailtos = []
+const pendingNotificationActions = []
 
 const isAppUrl = (url) => policy.isAppUrl(url, APP_ORIGIN)
 
@@ -107,6 +108,20 @@ function flushPendingMailto() {
   for (const url of pendingMailtos.splice(0)) appView.webContents.send('cookie:open-mailto', url)
 }
 
+function flushPendingNotificationActions() {
+  if (!appView || !appViewReady || !pendingNotificationActions.length) return
+  for (const payload of pendingNotificationActions.splice(0)) {
+    appView.webContents.send('cookie:notification-action', payload)
+  }
+}
+
+function sendNotificationAction(payload) {
+  if (!payload?.messageId || !payload?.action) return
+  pendingNotificationActions.push(payload)
+  if (!app.isReady()) return
+  flushPendingNotificationActions()
+}
+
 function handleMailtoUrl(url) {
   if (!policy.isMailtoUrl(url)) return
   pendingMailtos.push(url.trim())
@@ -150,7 +165,18 @@ function notifyNewMail(arrived, unread, mail) {
   // A newer notification replaces the last one instead of stacking up.
   newMailNotification?.close()
   newMailNotification = new Notification(policy.newMailNotification(arrived, unread, mail))
-  newMailNotification.on('click', showMainWindow)
+  newMailNotification.on('click', () => {
+    showMainWindow()
+    if (mail?.id) sendNotificationAction({ action: 'open', messageId: mail.id })
+  })
+  if (mail?.id) {
+    newMailNotification.on('action', (_event, index) => {
+      const action = policy.notificationActionByIndex(index)
+      if (!action) return
+      if (policy.notificationActionShouldFocus(action)) showMainWindow()
+      sendNotificationAction({ action, messageId: mail.id })
+    })
+  }
   // macOS refuses notifications from an app it does not consider signed.
   newMailNotification.on('failed', (event, error) =>
     console.error('New-mail notification failed:', error),
@@ -272,6 +298,7 @@ function createMainWindow() {
       void appView.webContents.insertCSS(policy.shortcutHintsCss())
       appViewReady = true
       flushPendingMailto()
+      flushPendingNotificationActions()
     }
   })
 
