@@ -124,6 +124,17 @@ app.whenReady().then(async () => {
       page.sendInputEvent({ type, keyCode: '3', modifiers: ['meta'] })
     }
     await until(() => new URL(page.getURL()).pathname === '/plan', 'Cmd+3 to open Plan')
+    for (const type of ['keyDown', 'keyUp']) {
+      page.sendInputEvent({ type, keyCode: '4', modifiers: ['meta'] })
+    }
+    await until(() => new URL(page.getURL()).pathname === '/documents', 'Cmd+4 to open Docs')
+    for (const type of ['keyDown', 'keyUp']) {
+      page.sendInputEvent({ type, keyCode: '5', modifiers: ['meta'] })
+    }
+    await until(
+      () => new URL(page.getURL()).pathname === '/automations',
+      'Cmd+5 to open Automations',
+    )
     assert.equal(await run('document.documentElement.dataset.theme'), 'dark')
 
     // Menu Bar Settings opens Cookie's Settings view without reloading.
