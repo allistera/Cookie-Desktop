@@ -26,33 +26,6 @@ let submitting = false
 let nextEvent = null
 let lastCreatedPath = ''
 
-function isDarkColor(color) {
-  if (typeof color !== 'string') return false
-  const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(color.trim())
-  let r
-  let g
-  let b
-  if (hex) {
-    const raw = hex[1]
-    if (raw.length === 3) {
-      r = parseInt(raw[0] + raw[0], 16)
-      g = parseInt(raw[1] + raw[1], 16)
-      b = parseInt(raw[2] + raw[2], 16)
-    } else {
-      r = parseInt(raw.slice(0, 2), 16)
-      g = parseInt(raw.slice(2, 4), 16)
-      b = parseInt(raw.slice(4, 6), 16)
-    }
-  } else {
-    const rgb = /^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i.exec(color.trim())
-    if (!rgb) return window.matchMedia('(prefers-color-scheme: dark)').matches
-    r = Number(rgb[1])
-    g = Number(rgb[2])
-    b = Number(rgb[3])
-  }
-  return (r * 299 + g * 587 + b * 114) / 1000 < 128
-}
-
 function setStatus(message, tone = '', openPath = '') {
   statusText.textContent = message
   statusBar.dataset.tone = tone
@@ -99,9 +72,10 @@ function renderState(state) {
     eventTime.textContent = 'Calendar'
   }
 
-  const dark = state.chrome?.background
-    ? isDarkColor(state.chrome.background)
-    : window.matchMedia('(prefers-color-scheme: dark)').matches
+  const dark =
+    typeof state.isDark === 'boolean'
+      ? state.isDark
+      : window.matchMedia('(prefers-color-scheme: dark)').matches
   document.documentElement.dataset.theme = dark ? 'dark' : 'light'
 }
 

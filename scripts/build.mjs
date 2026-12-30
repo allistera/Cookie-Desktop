@@ -3,9 +3,12 @@
 import { packager } from '@electron/packager'
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
+import { createRequire } from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+
+const { APP_BUNDLE_ID } = createRequire(import.meta.url)('../lib/policy.js')
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)))
 const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'))
@@ -41,7 +44,7 @@ try {
     arch: process.env.BUILD_ARCH || process.arch,
     overwrite: true,
     icon: path.join(root, 'build', 'icon.icns'),
-    appBundleId: 'online.infinitywave.cookie.desktop',
+    appBundleId: APP_BUNDLE_ID,
     appCategoryType: 'public.app-category.productivity',
     // Lets the owner choose Cookie as their default mail app, and lets macOS
     // hand mailto: links to it.

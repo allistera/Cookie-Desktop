@@ -162,6 +162,7 @@ function sendMenuBarState() {
     unread: currentUnread,
     nextEvent,
     chrome,
+    isDark: policy.isDarkColor(chrome.background),
   })
 }
 

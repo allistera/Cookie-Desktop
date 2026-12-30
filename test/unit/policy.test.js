@@ -27,6 +27,8 @@ const {
   titleBarHeight,
   DEFAULT_CHROME,
   chromeColors,
+  isDarkColor,
+  APP_BUNDLE_ID,
   parseVersionParts,
   parseReleaseTag,
   parseBuildInfo,
@@ -583,4 +585,19 @@ test('isAppRelativePath permits only clean relative SPA routes', () => {
   ]) {
     assert.equal(isAppRelativePath(bad), false)
   }
+})
+
+test('isDarkColor classifies hex and rgb backgrounds and returns null for unknown values', () => {
+  assert.equal(isDarkColor('#08090a'), true)
+  assert.equal(isDarkColor('#000'), true)
+  assert.equal(isDarkColor('rgb(8, 9, 10)'), true)
+  assert.equal(isDarkColor('#f9f8f9'), false)
+  assert.equal(isDarkColor('#fff'), false)
+  assert.equal(isDarkColor('rgba(249, 248, 249, 1)'), false)
+  assert.equal(isDarkColor('transparent'), null)
+  assert.equal(isDarkColor(null), null)
+})
+
+test('APP_BUNDLE_ID is shared from policy', () => {
+  assert.equal(APP_BUNDLE_ID, 'online.infinitywave.cookie.desktop')
 })

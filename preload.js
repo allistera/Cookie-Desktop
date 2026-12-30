@@ -3,49 +3,53 @@
 // Dock; the web app needs no desktop-specific code.
 const { contextBridge, ipcRenderer } = require('electron')
 
-// mailto links and notification actions can arrive before the page has
-// registered its handlers; hold them until it does.
-let openMailtoHandler = null
-const pendingOpenMailto = []
-ipcRenderer.on('cookie:open-mailto', (_event, href) => {
-  if (typeof href !== 'string' || !href) return
-  if (openMailtoHandler) openMailtoHandler(href)
-  else pendingOpenMailto.push(href)
-})
-
-let notificationActionHandler = null
-const pendingNotificationActions = []
-ipcRenderer.on('cookie:notification-action', (_event, payload) => {
-  if (!payload || typeof payload.action !== 'string' || typeof payload.messageId !== 'string') {
-    return
+// Events from the main process (mailto links, notification actions, quick-add
+// submissions, SPA route opens) can arrive before the page registers its
+// handler; buffer them until it does.
+function createBufferedChannel(channel, normalize) {
+  let handler = null
+  const pending = []
+  const dispatch = (value) => {
+    const normalized = normalize(value)
+    if (normalized === null) return false
+    if (handler) handler(normalized)
+    else pending.push(normalized)
+    return true
   }
-  const next = { action: payload.action, messageId: payload.messageId }
-  if (notificationActionHandler) notificationActionHandler(next)
-  else pendingNotificationActions.push(next)
-})
-
-let quickAddHandler = null
-const pendingQuickAdds = []
-ipcRenderer.on('cookie:quick-add', (_event, payload) => {
-  if (!payload || typeof payload.requestId !== 'string') return
-  const next = {
-    requestId: payload.requestId,
-    kind: payload.kind,
-    title: payload.title,
-    body: payload.body,
-    dueToday: payload.dueToday === true,
+  ipcRenderer.on(channel, (_event, value) => dispatch(value))
+  return {
+    on: (nextHandler) => {
+      if (typeof nextHandler !== 'function') return
+      handler = nextHandler
+      for (const value of pending.splice(0)) nextHandler(value)
+    },
+    hasHandler: () => handler !== null,
+    dispatch,
   }
-  if (quickAddHandler) quickAddHandler(next)
-  else pendingQuickAdds.push(next)
-})
+}
 
-let openPathHandler = null
-const pendingOpenPaths = []
-ipcRenderer.on('cookie:open-path', (_event, targetPath) => {
-  if (typeof targetPath !== 'string' || !targetPath) return
-  if (openPathHandler) openPathHandler(targetPath)
-  else pendingOpenPaths.push(targetPath)
-})
+const openMailtoChannel = createBufferedChannel('cookie:open-mailto', (href) =>
+  typeof href === 'string' && href ? href : null,
+)
+const notificationActionChannel = createBufferedChannel('cookie:notification-action', (payload) =>
+  payload && typeof payload.action === 'string' && typeof payload.messageId === 'string'
+    ? { action: payload.action, messageId: payload.messageId }
+    : null,
+)
+const quickAddChannel = createBufferedChannel('cookie:quick-add', (payload) =>
+  payload && typeof payload.requestId === 'string'
+    ? {
+        requestId: payload.requestId,
+        kind: payload.kind,
+        title: payload.title,
+        body: payload.body,
+        dueToday: payload.dueToday === true,
+      }
+    : null,
+)
+const openPathChannel = createBufferedChannel('cookie:open-path', (targetPath) =>
+  typeof targetPath === 'string' && targetPath ? targetPath : null,
+)
 
 let windowVisible = true
 const windowVisibilityListeners = new Set()
@@ -75,34 +79,18 @@ contextBridge.exposeInMainWorld('__cookieDesktop', {
     ),
   // Cookie registers this so an OS-level or in-app mailto: link can open its
   // composer. Anything that arrived first is handed over now.
-  onOpenMailto: (handler) => {
-    if (typeof handler !== 'function') return
-    openMailtoHandler = handler
-    for (const href of pendingOpenMailto.splice(0)) handler(href)
-  },
+  onOpenMailto: openMailtoChannel.on,
   // Cookie registers this so a click or Done / Snooze / Reply button on a
   // native notification acts on that email in the SPA.
-  onNotificationAction: (handler) => {
-    if (typeof handler !== 'function') return
-    notificationActionHandler = handler
-    for (const payload of pendingNotificationActions.splice(0)) handler(payload)
-  },
+  onNotificationAction: notificationActionChannel.on,
   // Cookie registers this to handle quick-add task/note submissions from the
   // macOS menu bar popover and responds via sendQuickAddResult.
-  onQuickAdd: (handler) => {
-    if (typeof handler !== 'function') return
-    quickAddHandler = handler
-    for (const payload of pendingQuickAdds.splice(0)) handler(payload)
-  },
+  onQuickAdd: quickAddChannel.on,
   sendQuickAddResult: (result) =>
     ipcRenderer.send('cookie:quick-add-result', result && typeof result === 'object' ? result : {}),
   // Cookie registers this so clicking a summary item or created task/note in
   // the menu bar popover navigates inside the SPA.
-  onOpenPath: (handler) => {
-    if (typeof handler !== 'function') return
-    openPathHandler = handler
-    for (const targetPath of pendingOpenPaths.splice(0)) handler(targetPath)
-  },
+  onOpenPath: openPathChannel.on,
   isWindowVisible: () => windowVisible,
   onWindowVisibilityChange: (handler) => {
     if (typeof handler !== 'function') return () => {}
@@ -111,19 +99,28 @@ contextBridge.exposeInMainWorld('__cookieDesktop', {
   },
 })
 
-// Use Cookie's own router links so switching views keeps the page loaded
-// and runs the same navigation guards as a click in the menu bar.
+// Route Cmd+1..5 through Cookie's SPA router bridge when available so switching
+// views works regardless of header DOM layout; fall back to clicking the link
+// for older Cookie builds that have not registered onOpenPath.
 ipcRenderer.on('cookie:switch-view', (_event, path) => {
+  if (typeof path === 'string' && path && openPathChannel.hasHandler()) {
+    openPathChannel.dispatch(path)
+    return
+  }
   const link =
     document.querySelector(`.app-header nav a[href="${path}"]`) ||
     document.querySelector(`a.app-switcher-menu-item[href="${path}"]`)
   link?.click()
 })
 
-// Open Settings via Cookie's own profile menu so navigation stays in the SPA
-// and runs the same router guards as a click.
+// Open Settings via Cookie's SPA router bridge when available, falling back to
+// clicking the profile menu item for older builds without onOpenPath.
 ipcRenderer.on('cookie:open-settings', () => {
   if (location.pathname.startsWith('/settings')) return
+  if (openPathChannel.hasHandler()) {
+    openPathChannel.dispatch('/settings/account')
+    return
+  }
   const settingsButton = () => document.querySelector('.profile-dropdown .dropdown-menu-btn')
   const existing = settingsButton()
   if (existing) {
