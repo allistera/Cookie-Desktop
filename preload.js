@@ -97,9 +97,12 @@ contextBridge.exposeInMainWorld('__cookieDesktop', {
 })
 
 // Use Cookie's own router links so switching views keeps the page loaded
-// and runs the same navigation guards as a click in the app switcher.
+// and runs the same navigation guards as a click in the menu bar.
 ipcRenderer.on('cookie:switch-view', (_event, path) => {
-  document.querySelector(`a.app-switcher-menu-item[href="${path}"]`)?.click()
+  const link =
+    document.querySelector(`.app-header nav a[href="${path}"]`) ||
+    document.querySelector(`a.app-switcher-menu-item[href="${path}"]`)
+  link?.click()
 })
 
 // Open Settings via Cookie's own profile menu so navigation stays in the SPA

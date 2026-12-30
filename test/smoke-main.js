@@ -106,11 +106,11 @@ app.whenReady().then(async () => {
 
     assert.doesNotMatch(await run('navigator.userAgent'), /Electron|Cookie/)
 
-    // Holding Command shows each app's shortcut beside it; letting go hides it.
+    // Holding Command shows each menu bar link's shortcut; letting go hides it.
     page.focus()
     const hint = () =>
       run(`(() => {
-        const style = getComputedStyle(document.querySelector('.app-switcher-menu-item'), '::after')
+        const style = getComputedStyle(document.querySelector('.app-header nav a'), '::after')
         return style.content + ' ' + style.opacity
       })()`)
     await until(async () => (await hint()) === '"⌘3" 0', 'the hidden shortcut hint')
@@ -119,11 +119,11 @@ app.whenReady().then(async () => {
     page.sendInputEvent({ type: 'keyUp', keyCode: 'Meta' })
     await until(async () => (await hint()) === '"⌘3" 0', 'the hint after Command is let go')
 
-    // The shortcut activates the switcher's in-page navigation.
+    // The shortcut activates the menu bar's in-page navigation.
     for (const type of ['keyDown', 'keyUp']) {
       page.sendInputEvent({ type, keyCode: '3', modifiers: ['meta'] })
     }
-    await until(() => new URL(page.getURL()).pathname === '/calendar', 'Cmd+3 to open Calendar')
+    await until(() => new URL(page.getURL()).pathname === '/plan', 'Cmd+3 to open Plan')
     assert.equal(await run('document.documentElement.dataset.theme'), 'dark')
 
     // Menu Bar Settings opens Cookie's Settings view without reloading.

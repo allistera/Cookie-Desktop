@@ -9,7 +9,7 @@ const page = `<!doctype html><title>stand-in</title>
   body { background: #f9f8f9; color: #282a30 }
   [data-theme='dark'] body { background: #08090a; color: #f7f8f8 }
 </style>
-<a class="app-switcher-menu-item" href="/calendar">Calendar</a>
+<header class="app-header"><nav aria-label="Primary"><a href="/plan">Plan</a></nav></header>
 <a id="mailto-link" href="mailto:link@example.org?subject=Hello">Mail</a>
 <button type="button" class="profile-trigger">Account</button>
 <script>
@@ -44,7 +44,7 @@ const page = `<!doctype html><title>stand-in</title>
     history.pushState(null, '', targetPath)
   })
   navigator.setAppBadge(3)
-  document.querySelector('.app-switcher-menu-item').addEventListener('click', (event) => {
+  document.querySelector('.app-header nav a').addEventListener('click', (event) => {
     event.preventDefault()
     history.pushState(null, '', event.currentTarget.href)
   })
