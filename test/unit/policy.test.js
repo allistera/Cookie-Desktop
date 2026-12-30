@@ -54,8 +54,8 @@ test('isAppUrl rejects values that are not URLs', () => {
   }
 })
 
-test('Command-1 through Command-5 switch Cookie views', () => {
-  const paths = ['/inbox', '/tasks', '/calendar', '/documents', '/automations']
+test('Command-1 through Command-4 switch Cookie menu bar views', () => {
+  const paths = ['/today', '/mail', '/plan', '/automations']
   for (const [index, path] of paths.entries()) {
     assert.equal(viewShortcut({ type: 'keyDown', meta: true, key: String(index + 1) }), path)
   }
@@ -65,6 +65,7 @@ test('view shortcuts ignore other keys, modifiers, composition and repeated inpu
   const commandOne = { type: 'keyDown', meta: true, key: '1' }
   for (const change of [
     { key: '0' },
+    { key: '5' },
     { key: '6' },
     { key: 'w' },
     { meta: false },
@@ -91,24 +92,17 @@ test('commandHeld treats a key without Command as Command released', () => {
   assert.equal(commandHeld({ type: 'mouseDown' }), null)
 })
 
-test('shortcutHintsCss numbers each app as its shortcut does', () => {
+test('shortcutHintsCss numbers each menu bar link as its shortcut does', () => {
   const css = shortcutHintsCss()
-  for (const [index, path] of [
-    '/inbox',
-    '/tasks',
-    '/calendar',
-    '/documents',
-    '/automations',
-  ].entries()) {
-    assert.ok(css.includes(`[href="${path}"]::after { content: "⌘${index + 1}"; }`), path)
+  for (const [index, path] of ['/today', '/mail', '/plan', '/automations'].entries()) {
+    assert.ok(
+      css.includes(`.app-header nav a[href="${path}"]::after { content: "⌘${index + 1}"; }`),
+      path,
+    )
     assert.equal(viewShortcut({ type: 'keyDown', meta: true, key: String(index + 1) }), path)
   }
-  assert.match(
-    css,
-    /html\[data-cookie-command-held\] a\.app-switcher-menu-item::after \{ opacity: 1; \}/,
-  )
-  assert.ok(css.includes('.app-switcher-menu { width: max-content; min-width: 164px; }'))
-  assert.ok(css.includes('a.app-switcher-menu-item .material-symbols-outlined { flex-shrink: 0; }'))
+  assert.match(css, /html\[data-cookie-command-held\] \.app-header nav a::after \{ opacity: 1; \}/)
+  assert.ok(css.includes('.app-header nav a { position: relative; }'))
 })
 
 test('badgeCount keeps positive whole counts', () => {
