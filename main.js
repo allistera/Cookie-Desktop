@@ -455,16 +455,20 @@ function createMainWindow() {
     mainWindow = appView = titleBar = null
   })
 
-  // A fresh page load reports its whole unread count again; that first
-  // report is where it starts counting from, not mail that just arrived.
-  appView.webContents.on('did-start-navigation', (event) => {
-    if (!event.isMainFrame || event.isSameDocument) return
-    // will-frame-navigate cancels a mailto: navigation and keeps this page.
-    if (policy.isMailtoUrl(event.url)) return
+  // A committed full page navigation reports its whole unread count again;
+  // that first report is where it starts counting from, not mail that just
+  // arrived. Using did-navigate (not did-start-navigation) ensures aborted
+  // navigations or file downloads never wedge appViewReady at false.
+  appView.webContents.on('did-navigate', (_event, url) => {
+    if (policy.isMailtoUrl(url)) return
     lastUnread = null
     currentUnread = 0
+    latestMail = null
+    countedMailId = null
     nextEvent = null
     appViewReady = false
+    if (process.platform === 'darwin') app.dock.setBadge('')
+    else app.setBadgeCount(0)
     settlePendingQuickAdds('Cookie reloaded. Please try again.')
     updateMenuBar()
   })

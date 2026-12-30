@@ -202,7 +202,7 @@ test('updater stages verified update and spawns detached installer on restart', 
 
     await updater.checkForUpdates({ manual: true })
     assert.equal(dialogStep, 2)
-    assert.deepEqual(states, ['checking', 'idle', 'downloading', 'ready'])
+    assert.deepEqual(states, ['checking', 'prompting', 'downloading', 'ready'])
     assert.equal(updater.menuLabel(), 'Restart to Install Update…')
     assert.equal(quitCalled, true)
     assert.equal(spawned.length, 1)
@@ -318,6 +318,87 @@ test('updater cleans up staging directory if user quits without restarting', asy
       fs.readdirSync(dir).some((name) => name.startsWith('.Cookie.update-')),
       false,
     )
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('updater blocks re-entrant checks while update dialog is open and cleans up mid-download staging dir on cleanup()', async () => {
+  const dir = makeTempDir()
+  const targetApp = path.join(dir, 'Cookie.app')
+  fs.mkdirSync(path.join(targetApp, 'Contents/MacOS'), { recursive: true })
+  fs.writeFileSync(
+    path.join(dir, 'build-info.json'),
+    JSON.stringify({ version: '0.1.0', build: 12, tag: 'v0.1.0-build.12' }),
+  )
+  let releaseDialog
+  let fetchCalls = 0
+  let downloadSignal = null
+  let rejectDownload
+
+  try {
+    const updater = createUpdater({
+      app: {
+        isPackaged: true,
+        getVersion: () => '0.1.0',
+        getPath: () => path.join(targetApp, 'Contents/MacOS/Cookie'),
+        quit: () => {},
+      },
+      dialog: {
+        showMessageBox: () =>
+          new Promise((resolve) => {
+            if (!releaseDialog) {
+              releaseDialog = () => resolve({ response: 0 })
+            } else {
+              resolve({ response: 0 })
+            }
+          }),
+      },
+      shell: { openExternal: async () => {} },
+      platform: 'darwin',
+      arch: 'arm64',
+      resourcesPath: dir,
+      fetchImpl: (url, options = {}) => {
+        fetchCalls += 1
+        assert.ok(options.signal, 'fetch should include an AbortSignal')
+        if (url.startsWith('https://api.github.com/')) {
+          return Promise.resolve({
+            ok: true,
+            json: async () => makeFakeRelease('v0.1.0-build.13', 'a'.repeat(64)),
+          })
+        }
+        downloadSignal = options.signal
+        return new Promise((_resolve, reject) => {
+          rejectDownload = reject
+          options.signal.addEventListener('abort', () => reject(new Error('Aborted')))
+        })
+      },
+    })
+
+    const first = updater.checkForUpdates({ manual: true })
+    // Wait until the prompt dialog is open.
+    while (!releaseDialog) await new Promise((r) => setTimeout(r, 5))
+    assert.equal(updater.getState(), 'prompting')
+    assert.equal(updater.menuEnabled(), false)
+
+    // Re-entrant check while dialog is open must be ignored.
+    await updater.checkForUpdates({ manual: true })
+    assert.equal(fetchCalls, 1)
+
+    // Proceed to download, then quit mid-download via cleanup().
+    releaseDialog()
+    while (!downloadSignal) await new Promise((r) => setTimeout(r, 5))
+    assert.equal(
+      fs.readdirSync(dir).some((name) => name.startsWith('.Cookie.update-')),
+      true,
+    )
+    updater.cleanup()
+    assert.equal(downloadSignal.aborted, true)
+    assert.equal(
+      fs.readdirSync(dir).some((name) => name.startsWith('.Cookie.update-')),
+      false,
+    )
+    if (rejectDownload) await first.catch(() => {})
   } finally {
     fs.rmSync(dir, { recursive: true, force: true })
   }
