@@ -29,6 +29,7 @@ const {
   chromeColors,
   isDarkColor,
   APP_BUNDLE_ID,
+  isAllowedPermission,
   parseVersionParts,
   parseReleaseTag,
   parseBuildInfo,
@@ -600,4 +601,12 @@ test('isDarkColor classifies hex and rgb backgrounds and returns null for unknow
 
 test('APP_BUNDLE_ID is shared from policy', () => {
   assert.equal(APP_BUNDLE_ID, 'online.infinitywave.cookie.desktop')
+})
+
+test('isAllowedPermission enforces an explicit allowlist on the app origin only', () => {
+  assert.equal(isAllowedPermission('notifications', `${ORIGIN}/inbox`, ORIGIN), true)
+  assert.equal(isAllowedPermission('clipboard-sanitized-write', `${ORIGIN}/`, ORIGIN), true)
+  assert.equal(isAllowedPermission('geolocation', `${ORIGIN}/`, ORIGIN), false)
+  assert.equal(isAllowedPermission('notifications', 'https://evil.example/', ORIGIN), false)
+  assert.equal(isAllowedPermission('', `${ORIGIN}/`, ORIGIN), false)
 })

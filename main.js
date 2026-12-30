@@ -33,6 +33,7 @@ let menuBarWindow = null
 let chrome = policy.DEFAULT_CHROME
 let title = 'Cookie'
 let quitting = false
+let hidingFromFullScreen = false
 // Unread count last reported by the current page load; null until it reports.
 let lastUnread = null
 let currentUnread = 0
@@ -220,7 +221,9 @@ function ensureMenuBarWindow() {
       menuBarWindow.webContents.send('cookie:menubar-shown')
     }
   })
-  void menuBarWindow.loadFile(path.join(__dirname, 'menubar.html'))
+  menuBarWindow
+    .loadFile(path.join(__dirname, 'menubar.html'))
+    .catch((error) => console.error('Failed to load menu bar popover:', error))
   return menuBarWindow
 }
 
@@ -285,13 +288,14 @@ function handleMenuBarQuickAdd(event, rawInput) {
     return { ok: false, error: 'Cookie is still loading. Try again in a moment.' }
   }
   const requestId = `qa-${++quickAddSeq}`
+  const expiresAt = Date.now() + QUICK_ADD_TIMEOUT_MS
   return new Promise((resolve) => {
     const timer = setTimeout(() => {
       pendingQuickAdds.delete(requestId)
       resolve({ ok: false, error: 'Request timed out. Please try again.' })
     }, QUICK_ADD_TIMEOUT_MS)
     pendingQuickAdds.set(requestId, { resolve, timer })
-    appView.webContents.send('cookie:quick-add', { requestId, ...input })
+    appView.webContents.send('cookie:quick-add', { requestId, expiresAt, ...input })
   })
 }
 
@@ -311,16 +315,24 @@ function handleMailtoUrl(url) {
 }
 
 function showMainWindow() {
-  if (!mainWindow) return createMainWindow()
+  hidingFromFullScreen = false
+  if (!mainWindow || mainWindow.isDestroyed()) return createMainWindow()
   if (mainWindow.isMinimized()) mainWindow.restore()
   mainWindow.show()
   mainWindow.focus()
 }
 
 function hideMainWindow() {
+  if (!mainWindow || mainWindow.isDestroyed()) return
   // Hiding a full-screen window leaves its empty Space behind on macOS.
   if (mainWindow.isFullScreen()) {
-    mainWindow.once('leave-full-screen', () => mainWindow.hide())
+    if (hidingFromFullScreen) return
+    hidingFromFullScreen = true
+    mainWindow.once('leave-full-screen', () => {
+      if (!hidingFromFullScreen || !mainWindow || mainWindow.isDestroyed()) return
+      hidingFromFullScreen = false
+      mainWindow.hide()
+    })
     mainWindow.setFullScreen(false)
   } else {
     mainWindow.hide()
@@ -334,7 +346,9 @@ function setBadge(count) {
   else app.setBadgeCount(unread)
   updateMenuBar()
 
-  const windowActive = mainWindow.isVisible() && mainWindow.isFocused()
+  const windowActive = Boolean(
+    mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible() && mainWindow.isFocused(),
+  )
   const arrived = policy.newMailCount(lastUnread, unread, windowActive)
   const newMail = latestMail && latestMail.id !== countedMailId ? latestMail : null
   lastUnread = unread
@@ -367,6 +381,7 @@ function notifyNewMail(arrived, unread, mail) {
 }
 
 function layoutViews() {
+  if (!mainWindow || mainWindow.isDestroyed() || !titleBar || !appView) return
   const { width, height } = mainWindow.getContentBounds()
   const bar = policy.titleBarHeight(process.platform, mainWindow.isFullScreen())
   titleBar.setBounds({ x: 0, y: 0, width, height: bar })
@@ -374,7 +389,9 @@ function layoutViews() {
 }
 
 function paintTitleBar() {
-  if (!mainWindow) return
+  if (!mainWindow || mainWindow.isDestroyed() || !titleBar || titleBar.webContents.isDestroyed()) {
+    return
+  }
   mainWindow.setBackgroundColor(chrome.background)
   titleBar.setBackgroundColor(chrome.background)
   const state = { ...chrome, focused: mainWindow.isFocused() }
@@ -423,7 +440,9 @@ function createMainWindow() {
     mainWindow.on(event, layoutViews)
   }
 
-  void titleBar.webContents.loadFile(path.join(__dirname, 'titlebar.html'))
+  titleBar.webContents
+    .loadFile(path.join(__dirname, 'titlebar.html'))
+    .catch((error) => console.error('Failed to load title bar:', error))
   // The window is named after Cookie's page, whichever page loads last. The
   // name is for the Window menu and Mission Control; the bar itself is blank.
   const nameWindow = () => mainWindow.setTitle(title)
@@ -463,8 +482,9 @@ function createMainWindow() {
   })
   mainWindow.on('closed', () => {
     // A window does not close the pages it holds.
-    appView.webContents.close()
-    titleBar.webContents.close()
+    hidingFromFullScreen = false
+    if (appView?.webContents && !appView.webContents.isDestroyed()) appView.webContents.close()
+    if (titleBar?.webContents && !titleBar.webContents.isDestroyed()) titleBar.webContents.close()
     appViewReady = false
     mainWindow = appView = titleBar = null
   })
@@ -511,12 +531,39 @@ function createMainWindow() {
   })
 
   // Links out of the app belong in the real browser; mailto links open
-  // Cookie's composer instead of another mail client.
+  // Cookie's composer instead of another mail client. Child popups (such as
+  // attachment previews) must not inherit the privileged preload script.
   appView.webContents.setWindowOpenHandler(({ url }) => {
     const target = policy.windowOpenTarget(url, APP_ORIGIN)
     if (target === 'composer') handleMailtoUrl(url)
     else if (target === 'browser') void shell.openExternal(url)
-    return { action: target === 'app' ? 'allow' : 'deny' }
+    if (target !== 'app') return { action: 'deny' }
+    return {
+      action: 'allow',
+      overrideBrowserWindowOptions: {
+        webPreferences: {
+          preload: undefined,
+          nodeIntegration: false,
+          contextIsolation: true,
+          sandbox: true,
+        },
+      },
+    }
+  })
+  appView.webContents.on('did-create-window', (childWindow) => {
+    childWindow.webContents.setWindowOpenHandler(({ url }) => {
+      const target = policy.windowOpenTarget(url, APP_ORIGIN)
+      if (target === 'composer') handleMailtoUrl(url)
+      else if (target === 'browser') void shell.openExternal(url)
+      return { action: 'deny' }
+    })
+    childWindow.webContents.on('will-navigate', (event, url) => {
+      const target = policy.windowOpenTarget(url, APP_ORIGIN)
+      if (target === 'app') return
+      event.preventDefault()
+      if (target === 'composer') handleMailtoUrl(url)
+      else if (target === 'browser') void shell.openExternal(url)
+    })
   })
 
   // A mailto link that navigates instead of opening a window (a link without
@@ -527,7 +574,9 @@ function createMainWindow() {
     handleMailtoUrl(event.url)
   })
 
-  void appView.webContents.loadURL(APP_URL)
+  appView.webContents
+    .loadURL(APP_URL)
+    .catch((error) => console.error('Failed to load Cookie:', error))
 }
 
 // Tell Cookie's page whether Command is down, so it can show the
@@ -626,12 +675,14 @@ if (!app.requestSingleInstanceLock()) {
   })
 
   void app.whenReady().then(() => {
-    // Electron grants every permission by default; only Cookie itself gets any.
+    // Electron grants every permission by default; restrict grants to an
+    // explicit allowlist on Cookie's own origin.
     session.defaultSession.setPermissionRequestHandler(
-      (webContents, permission, callback, details) => callback(isAppUrl(details.requestingUrl)),
+      (webContents, permission, callback, details) =>
+        callback(policy.isAllowedPermission(permission, details.requestingUrl, APP_ORIGIN)),
     )
     session.defaultSession.setPermissionCheckHandler((webContents, permission, requestingOrigin) =>
-      isAppUrl(requestingOrigin),
+      policy.isAllowedPermission(permission, requestingOrigin, APP_ORIGIN),
     )
     updater = createUpdater({
       app,
