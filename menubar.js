@@ -92,28 +92,28 @@ async function handleSubmit(event) {
   if (event) event.preventDefault()
   const title = titleInput.value.trim()
   if (submitting || !title) return
+  const submitKind = kind
   submitting = true
-  setStatus(kind === 'task' ? 'Adding task…' : 'Saving note…')
+  setStatus(submitKind === 'task' ? 'Adding task…' : 'Saving note…')
   updateSubmitState()
   try {
     const result = await bridge.submitQuickAdd({
-      kind,
+      kind: submitKind,
       title,
       body: bodyInput.value,
-      dueToday: kind === 'task' && dueToday.checked,
+      dueToday: submitKind === 'task' && dueToday.checked,
     })
+    const openPath = typeof result?.path === 'string' ? result.path : ''
     if (result?.ok) {
-      titleInput.value = ''
-      bodyInput.value = ''
-      if (kind === 'task') dueToday.checked = false
-      setStatus(
-        kind === 'task' ? 'Task added' : 'Note saved',
-        'success',
-        typeof result.path === 'string' ? result.path : '',
-      )
+      if (kind === submitKind) {
+        titleInput.value = ''
+        bodyInput.value = ''
+        if (submitKind === 'task') dueToday.checked = false
+      }
+      setStatus(submitKind === 'task' ? 'Task added' : 'Note saved', 'success', openPath)
       titleInput.focus()
     } else {
-      setStatus(result?.error || 'Could not save right now.', 'error')
+      setStatus(result?.error || 'Could not save right now.', 'error', openPath)
     }
   } catch {
     setStatus('Could not reach Cookie.', 'error')

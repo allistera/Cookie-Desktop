@@ -44,6 +44,7 @@ const quickAddChannel = createBufferedChannel('cookie:quick-add', (payload) =>
         title: payload.title,
         body: payload.body,
         dueToday: payload.dueToday === true,
+        expiresAt: Number.isFinite(payload.expiresAt) ? payload.expiresAt : null,
       }
     : null,
 )
@@ -84,8 +85,15 @@ contextBridge.exposeInMainWorld('__cookieDesktop', {
   // native notification acts on that email in the SPA.
   onNotificationAction: notificationActionChannel.on,
   // Cookie registers this to handle quick-add task/note submissions from the
-  // macOS menu bar popover and responds via sendQuickAddResult.
-  onQuickAdd: quickAddChannel.on,
+  // macOS menu bar popover and responds via sendQuickAddResult. Expired
+  // buffered submissions are dropped so timed-out requests never replay late.
+  onQuickAdd: (handler) => {
+    if (typeof handler !== 'function') return
+    quickAddChannel.on((payload) => {
+      if (payload.expiresAt !== null && Date.now() > payload.expiresAt) return
+      handler(payload)
+    })
+  },
   sendQuickAddResult: (result) =>
     ipcRenderer.send('cookie:quick-add-result', result && typeof result === 'object' ? result : {}),
   // Cookie registers this so clicking a summary item or created task/note in
