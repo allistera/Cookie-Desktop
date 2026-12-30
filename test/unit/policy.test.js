@@ -54,8 +54,8 @@ test('isAppUrl rejects values that are not URLs', () => {
   }
 })
 
-test('Command-1 through Command-4 switch Cookie menu bar views', () => {
-  const paths = ['/today', '/mail', '/plan', '/automations']
+test('Command-1 through Command-5 switch Cookie menu bar views', () => {
+  const paths = ['/today', '/mail', '/plan', '/documents', '/automations']
   for (const [index, path] of paths.entries()) {
     assert.equal(viewShortcut({ type: 'keyDown', meta: true, key: String(index + 1) }), path)
   }
@@ -65,7 +65,6 @@ test('view shortcuts ignore other keys, modifiers, composition and repeated inpu
   const commandOne = { type: 'keyDown', meta: true, key: '1' }
   for (const change of [
     { key: '0' },
-    { key: '5' },
     { key: '6' },
     { key: 'w' },
     { meta: false },
@@ -94,7 +93,13 @@ test('commandHeld treats a key without Command as Command released', () => {
 
 test('shortcutHintsCss numbers each menu bar link as its shortcut does', () => {
   const css = shortcutHintsCss()
-  for (const [index, path] of ['/today', '/mail', '/plan', '/automations'].entries()) {
+  for (const [index, path] of [
+    '/today',
+    '/mail',
+    '/plan',
+    '/documents',
+    '/automations',
+  ].entries()) {
     assert.ok(
       css.includes(`.app-header nav a[href="${path}"]::after { content: "⌘${index + 1}"; }`),
       path,

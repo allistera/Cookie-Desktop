@@ -4,8 +4,8 @@ The Cookie web app (`https://mail.infinitywave.online`) as a Mac app. The
 Electron window adds these features:
 
 - **Switch views with the keyboard.** Press `Cmd+1` for Today, `Cmd+2`
-  for Mail, `Cmd+3` for Plan or `Cmd+4` for Automations, the order of the menu
-  bar. Hold `Cmd` to see each link's number beneath it.
+  for Mail, `Cmd+3` for Plan, `Cmd+4` for Docs or `Cmd+5` for Automations, the
+  order of the menu bar. Hold `Cmd` to see each link's number beneath it.
 - **Open Settings from the menu bar.** Choose **Cookie → Settings…** or press
   `Cmd+,`.
 - **Closing the window keeps the app running.** The red button and `Cmd+W`
