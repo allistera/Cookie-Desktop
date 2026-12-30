@@ -80,17 +80,24 @@ function setDefaultMailApp() {
   buildAppMenu()
 }
 
+let lastAppMenuKey = null
+
 function buildAppMenu() {
   if (process.platform !== 'darwin' || !updater) return
   const defaultMail = app.isDefaultProtocolClient(policy.MAILTO_SCHEME)
+  const label = updater.menuLabel()
+  const enabled = updater.menuEnabled()
+  const menuKey = `${defaultMail}|${label}|${enabled}`
+  if (menuKey === lastAppMenuKey) return
+  lastAppMenuKey = menuKey
   const template = [
     {
       label: app.name,
       submenu: [
         { role: 'about' },
         {
-          label: updater.menuLabel(),
-          enabled: updater.menuEnabled(),
+          label,
+          enabled,
           click: () => void updater.handleMenuClick(),
         },
         { type: 'separator' },
@@ -429,17 +436,23 @@ function createMainWindow() {
     paintTitleBar()
   })
   mainWindow.on('blur', () => {
-    paintTitleBar()
     // Command released in another app never reaches this one.
     setCommandDown(false)
   })
   mainWindow.on('focus', () => {
-    paintTitleBar()
     // Typing goes to Cookie, not to whichever page was clicked last.
     appView.webContents.focus()
     // The default mail app may have been changed in Mail's settings.
     buildAppMenu()
   })
+  const sendWindowVisibility = () => {
+    if (!mainWindow || !appView || appView.webContents.isDestroyed()) return
+    const visible = mainWindow.isVisible() && !mainWindow.isMinimized()
+    appView.webContents.send('cookie:window-visibility', visible)
+  }
+  for (const event of ['show', 'hide', 'minimize', 'restore']) {
+    mainWindow.on(event, sendWindowVisibility)
+  }
 
   // The red button and Cmd+W hide the window; only Quit ends the app.
   mainWindow.on('close', (event) => {
@@ -479,6 +492,7 @@ function createMainWindow() {
     if (isAppUrl(appView.webContents.getURL())) {
       void appView.webContents.insertCSS(policy.shortcutHintsCss())
       appViewReady = true
+      sendWindowVisibility()
       flushPendingMailto()
       flushPendingNotificationActions()
       flushPendingOpenPaths()
