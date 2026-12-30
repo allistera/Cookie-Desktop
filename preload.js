@@ -47,6 +47,15 @@ ipcRenderer.on('cookie:open-path', (_event, targetPath) => {
   else pendingOpenPaths.push(targetPath)
 })
 
+let windowVisible = true
+const windowVisibilityListeners = new Set()
+ipcRenderer.on('cookie:window-visibility', (_event, visible) => {
+  const next = Boolean(visible)
+  if (next === windowVisible) return
+  windowVisible = next
+  for (const listener of windowVisibilityListeners) listener(next)
+})
+
 contextBridge.exposeInMainWorld('__cookieDesktop', {
   setBadge: (count) => ipcRenderer.send('cookie:set-badge', Number(count) || 0),
   // Cookie calls this with its newest unread mail ({ id, subject, preview },
@@ -93,6 +102,12 @@ contextBridge.exposeInMainWorld('__cookieDesktop', {
     if (typeof handler !== 'function') return
     openPathHandler = handler
     for (const targetPath of pendingOpenPaths.splice(0)) handler(targetPath)
+  },
+  isWindowVisible: () => windowVisible,
+  onWindowVisibilityChange: (handler) => {
+    if (typeof handler !== 'function') return () => {}
+    windowVisibilityListeners.add(handler)
+    return () => windowVisibilityListeners.delete(handler)
   },
 })
 
