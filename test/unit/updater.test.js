@@ -102,6 +102,59 @@ test('downloadAndVerify verifies sha256 and rejects bad checksums or redirects',
   }
 })
 
+// Sends `chunks` pieces `gapMs` apart, then ends, or goes silent if `stall`.
+function makeSlowResponse(chunks, gapMs, { stall = false } = {}) {
+  async function* body() {
+    for (const chunk of chunks) {
+      await new Promise((resolve) => setTimeout(resolve, gapMs))
+      yield chunk
+    }
+    if (stall) await new Promise(() => {})
+  }
+  return {
+    ok: true,
+    status: 200,
+    url: 'https://release-assets.githubusercontent.com/asset.zip',
+    body: Readable.toWeb(Readable.from(body())),
+  }
+}
+
+test('downloadAndVerify lets a slow download run on and gives up only when it stalls', async () => {
+  const dir = makeTempDir()
+  const chunks = Array.from({ length: 12 }, (_, i) => Buffer.from(`part-${i}`))
+  const payload = Buffer.concat(chunks)
+  const asset = {
+    name: 'Cookie-mac-arm64.zip',
+    url: 'https://github.com/allistera/Cookie-Desktop/releases/download/v0.1.0-build.13/Cookie-mac-arm64.zip',
+    sha256: createHash('sha256').update(payload).digest('hex'),
+  }
+  const download = (name, fetchImpl) =>
+    downloadAndVerify(asset, path.join(dir, name), fetchImpl, 'test', undefined, 200)
+  try {
+    // Takes about 600 ms in all, but is never silent for 200 ms.
+    await download('slow.zip', async () => makeSlowResponse(chunks, 50))
+    assert.deepEqual(fs.readFileSync(path.join(dir, 'slow.zip')), payload)
+
+    await assert.rejects(
+      () => download('stalled.zip', async () => makeSlowResponse(chunks, 1, { stall: true })),
+      /download stopped/i,
+    )
+    await assert.rejects(
+      () =>
+        download(
+          'silent.zip',
+          (_url, { signal }) =>
+            new Promise((_resolve, reject) => {
+              signal.addEventListener('abort', () => reject(signal.reason))
+            }),
+        ),
+      /download stopped/i,
+    )
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 test('updater reports up to date on manual check when already on latest build', async () => {
   const dir = makeTempDir()
   fs.writeFileSync(
@@ -142,7 +195,7 @@ test('updater reports up to date on manual check when already on latest build', 
   }
 })
 
-test('updater stages verified update and spawns detached installer on restart', async () => {
+test('updater stages verified update and spawns detached installer on restart', async (t) => {
   const dir = makeTempDir()
   const targetApp = path.join(dir, 'Cookie.app')
   fs.mkdirSync(path.join(targetApp, 'Contents/MacOS'), { recursive: true })
@@ -156,6 +209,9 @@ test('updater stages verified update and spawns detached installer on restart', 
   const spawned = []
   let quitCalled = false
   let dialogStep = 0
+  // Only the release check has a limit on its total time; the download, over
+  // 100 MB, takes as long as the connection needs.
+  const totalLimits = t.mock.method(AbortSignal, 'timeout')
 
   try {
     const updater = createUpdater({
@@ -202,6 +258,7 @@ test('updater stages verified update and spawns detached installer on restart', 
 
     await updater.checkForUpdates({ manual: true })
     assert.equal(dialogStep, 2)
+    assert.equal(totalLimits.mock.callCount(), 1)
     assert.deepEqual(states, ['checking', 'prompting', 'downloading', 'ready'])
     assert.equal(updater.menuLabel(), 'Restart to Install Update…')
     assert.equal(quitCalled, true)

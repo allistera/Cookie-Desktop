@@ -118,6 +118,8 @@ architecture.
   be unit tested.
 - `lib/updater.js` checks GitHub Releases, verifies the downloaded zip's
   SHA-256 digest and bundle signature, and swaps `Cookie.app` on restart.
+  A download may take as long as the connection needs; it is given up only
+  after 60 seconds without any data.
 
 ## Releases
 
