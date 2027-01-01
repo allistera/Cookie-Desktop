@@ -151,7 +151,7 @@ function flushPendingOpenPaths() {
 function sendOpenPath(targetPath) {
   if (!policy.isAppRelativePath(targetPath)) return
   hideMenuBarPopover()
-  pendingOpenPaths.push(targetPath)
+  if (!policy.enqueuePending(pendingOpenPaths, targetPath)) return
   if (!app.isReady()) return
   showMainWindow()
   flushPendingOpenPaths()
@@ -301,14 +301,14 @@ function handleMenuBarQuickAdd(event, rawInput) {
 
 function sendNotificationAction(payload) {
   if (!payload?.messageId || !payload?.action) return
-  pendingNotificationActions.push(payload)
+  if (!policy.enqueuePending(pendingNotificationActions, payload)) return
   if (!app.isReady()) return
   flushPendingNotificationActions()
 }
 
 function handleMailtoUrl(url) {
   if (!policy.isMailtoUrl(url)) return
-  pendingMailtos.push(url.trim())
+  if (!policy.enqueuePending(pendingMailtos, url.trim())) return
   if (!app.isReady()) return
   showMainWindow()
   flushPendingMailto()
@@ -564,6 +564,27 @@ function createMainWindow() {
       if (target === 'composer') handleMailtoUrl(url)
       else if (target === 'browser') void shell.openExternal(url)
     })
+  })
+
+  // The main window stays on Cookie, except for Auth0 loginWithRedirect.
+  // Other sites open in the default browser, matching child windows; mailto
+  // still opens the composer.
+  const guardMainFrameNavigation = (event, url) => {
+    // Mailto stays on will-frame-navigate, which already opens the composer
+    // for a main-frame or subframe link.
+    if (policy.isMailtoUrl(url)) return
+    const currentUrl =
+      appView && !appView.webContents.isDestroyed() ? appView.webContents.getURL() : ''
+    const target = policy.mainNavigationTarget(url, APP_ORIGIN, currentUrl)
+    if (target === 'app' || target === 'identity') return
+    event.preventDefault()
+    if (target === 'browser') void shell.openExternal(url)
+  }
+  appView.webContents.on('will-navigate', (event) => {
+    guardMainFrameNavigation(event, event.url)
+  })
+  appView.webContents.on('will-redirect', (event) => {
+    if (event.isMainFrame) guardMainFrameNavigation(event, event.url)
   })
 
   // A mailto link that navigates instead of opening a window (a link without
