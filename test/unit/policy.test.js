@@ -13,6 +13,11 @@ const {
   mailtoFromArgv,
   defaultMailMenuLabel,
   windowOpenTarget,
+  IDENTITY_PROVIDER_HOST,
+  isIdentityProviderUrl,
+  mainNavigationTarget,
+  MAX_PENDING_QUEUE,
+  enqueuePending,
   newMailCount,
   newMailNotification,
   notificationActionByIndex,
@@ -167,6 +172,76 @@ test('windowOpenTarget drops schemes that could run code or read files', () => {
   ]) {
     assert.equal(windowOpenTarget(url, ORIGIN), 'nowhere')
   }
+})
+
+test('isIdentityProviderUrl accepts Auth0 HTTPS hosts only', () => {
+  assert.equal(IDENTITY_PROVIDER_HOST, 'auth.infinitywave.online')
+  assert.equal(
+    isIdentityProviderUrl('https://auth.infinitywave.online/authorize?client_id=x'),
+    true,
+  )
+  assert.equal(isIdentityProviderUrl('https://tenant.auth0.com/login'), true)
+  assert.equal(isIdentityProviderUrl('https://tenant.us.auth0.com/u/login'), true)
+  assert.equal(isIdentityProviderUrl('https://auth0.com/'), true)
+  for (const url of [
+    'http://auth.infinitywave.online/authorize',
+    'https://auth.infinitywave.online.evil.test/',
+    'https://evil-auth0.com/',
+    'https://auth0.com.evil.test/',
+    'https://mail.example.com/',
+    'https://accounts.google.com/',
+    'not a url',
+    '',
+    null,
+  ]) {
+    assert.equal(isIdentityProviderUrl(url), false)
+  }
+})
+
+test('mainNavigationTarget keeps Cookie and Auth0 login in the main window', () => {
+  assert.equal(mainNavigationTarget('https://mail.example.com/inbox', ORIGIN), 'app')
+  assert.equal(mainNavigationTarget('about:blank', ORIGIN), 'app')
+  assert.equal(
+    mainNavigationTarget('https://auth.infinitywave.online/authorize?redirect_uri=x', ORIGIN),
+    'identity',
+  )
+  assert.equal(mainNavigationTarget('https://tenant.auth0.com/u/login', ORIGIN), 'identity')
+})
+
+test('mainNavigationTarget lets the identity provider continue an HTTPS login redirect', () => {
+  const auth0 = 'https://auth.infinitywave.online/u/login'
+  assert.equal(
+    mainNavigationTarget('https://accounts.google.com/o/oauth2/v2/auth', ORIGIN, auth0),
+    'identity',
+  )
+  assert.equal(
+    mainNavigationTarget('https://mail.example.com/callback?code=1', ORIGIN, auth0),
+    'app',
+  )
+  assert.equal(mainNavigationTarget('http://accounts.google.com/', ORIGIN, auth0), 'browser')
+})
+
+test('mainNavigationTarget sends other sites to the browser and keeps mailto', () => {
+  assert.equal(mainNavigationTarget('https://example.org/page', ORIGIN), 'browser')
+  assert.equal(mainNavigationTarget('https://accounts.google.com/', ORIGIN), 'browser')
+  assert.equal(mainNavigationTarget('mailto:someone@example.org', ORIGIN), 'composer')
+  assert.equal(mainNavigationTarget('file:///etc/passwd', ORIGIN), 'nowhere')
+  assert.equal(
+    mainNavigationTarget('https://example.org/', ORIGIN, 'https://mail.example.com/inbox'),
+    'browser',
+  )
+})
+
+test('enqueuePending refuses extras once the queue is at its cap', () => {
+  const queue = []
+  for (let i = 0; i < MAX_PENDING_QUEUE; i += 1) {
+    assert.equal(enqueuePending(queue, i), true)
+  }
+  assert.equal(queue.length, MAX_PENDING_QUEUE)
+  assert.equal(enqueuePending(queue, 'extra'), false)
+  assert.equal(queue.length, MAX_PENDING_QUEUE)
+  assert.equal(queue.at(-1), MAX_PENDING_QUEUE - 1)
+  assert.equal(enqueuePending(null, 'x'), false)
 })
 
 test('isMailtoUrl accepts well-formed mailto links within the length limit', () => {
